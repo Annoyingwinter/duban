@@ -2,7 +2,16 @@ package com.duban.app
 
 import android.app.Application
 import androidx.room.Room
+import com.duban.app.ai.DeepSeekClient
+import com.duban.app.capture.CaptureEngine
+import com.duban.app.capture.CaptureRunner
+import com.duban.app.data.ConversationStore
 import com.duban.app.data.DubanDb
+import com.duban.app.data.MIGRATION_1_2
+import com.duban.app.data.PendingStore
+import com.duban.app.data.RoomConversationStore
+import com.duban.app.data.RoomPendingStore
+import com.duban.app.data.SecretStore
 import com.duban.app.data.Prefs
 import com.duban.app.data.TaskRepository
 import com.duban.app.data.TaskStore
@@ -14,6 +23,19 @@ class AppGraph(app: Application) {
     val prefs = Prefs(app)
     val diag = DiagLog(File(app.filesDir, "diag.log"))
 
-    private val db: DubanDb by lazy { Room.databaseBuilder(app, DubanDb::class.java, "duban.db").build() }
+    val secrets = SecretStore(app)
+
+    private val db: DubanDb by lazy {
+        Room.databaseBuilder(app, DubanDb::class.java, "duban.db").addMigrations(MIGRATION_1_2).build()
+    }
     val tasks: TaskStore by lazy { TaskRepository(db.taskDao()) }
+    val pending: PendingStore by lazy { RoomPendingStore(db.pendingDao()) }
+    val conversations: ConversationStore by lazy { RoomConversationStore(db.conversationDao()) }
+
+    val ai by lazy { DeepSeekClient { secrets.apiKey } }
+    val capture: CaptureRunner by lazy {
+        val log: (String) -> Unit = { diag.log("cap", it) }
+        val engine = CaptureEngine(ai, pending, conversations, tasks, captureEnabled = { prefs.wechatCaptureEnabled }, log = log)
+        CaptureRunner(engine, log)
+    }
 }

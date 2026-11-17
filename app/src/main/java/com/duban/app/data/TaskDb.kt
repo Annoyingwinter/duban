@@ -79,7 +79,13 @@ interface TaskDao {
     suspend fun delete(id: Long)
 }
 
-@Database(entities = [TaskEntity::class], version = 1, exportSchema = false)
+@Database(
+    entities = [TaskEntity::class, PendingEntity::class, ConversationEntity::class],
+    version = 2,
+    exportSchema = false,
+)
 abstract class DubanDb : RoomDatabase() {
     abstract fun taskDao(): TaskDao
+    abstract fun pendingDao(): PendingDao
+    abstract fun conversationDao(): ConversationDao
 }

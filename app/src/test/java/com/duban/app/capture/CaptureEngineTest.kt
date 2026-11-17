@@ -1,0 +1,242 @@
+package com.duban.app.capture
+
+import com.duban.app.ai.AiChat
+import com.duban.app.ai.AiResult
+import com.duban.app.core.Incoming
+import com.duban.app.core.MessageBuffer
+import com.duban.app.core.Task
+import com.duban.app.core.TaskSource
+import com.duban.app.core.at
+import com.duban.app.core.zone
+import com.duban.app.data.Conversation
+import com.duban.app.data.ConversationStore
+import com.duban.app.data.PendingItem
+import com.duban.app.data.PendingState
+import com.duban.app.data.PendingStore
+import com.duban.app.data.TaskStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+
+class CaptureEngineTest {
+    private val now = at("2026-11-17T13:20")
+    private val oneItem = """{"items":[{"title":"交实验报告","due":"2026-11-20T18:00","estimate_minutes":120}]}"""
+    private val suspect = Incoming("高数二班", "张三", "实验报告周五 18 点前提交")
+
+    private class FakeAi(var reply: AiResult) : AiChat {
+        val calls = mutableListOf<Pair<String, Int>>()
+        override suspend fun chat(system: String, user: String, images: List<ByteArray>): AiResult {
+            calls += user to images.size
+            return reply
+        }
+    }
+
+    private class MemPending : PendingStore {
+        val rows = MutableStateFlow<List<PendingItem>>(emptyList())
+        override fun observePending(): Flow<List<PendingItem>> = rows.map { list -> list.filter { it.state == PendingState.PENDING } }
+        override suspend fun get(id: Long) = rows.value.firstOrNull { it.id == id }
+        override suspend fun add(items: List<PendingItem>) {
+            rows.value += items.mapIndexed { i, item -> item.copy(id = rows.value.size + i + 1L) }
+        }
+        override suspend fun edit(id: Long, title: String, dueAt: Instant?) {
+            rows.value = rows.value.map { if (it.id == id) it.copy(title = title, dueAt = dueAt) else it }
+        }
+        override suspend fun resolve(id: Long, state: PendingState) {
+            rows.value = rows.value.map { if (it.id == id) it.copy(state = state) else it }
+        }
+        override suspend fun purgeResolvedBefore(cutoff: Instant) = Unit
+        override suspend fun clearAll() { rows.value = emptyList() }
+    }
+
+    private class MemConversations(vararg whitelisted: String) : ConversationStore {
+        val seen = mutableListOf<String>()
+        private val white = whitelisted.toMutableSet()
+        override fun observeAll(): Flow<List<Conversation>> = MutableStateFlow(emptyList())
+        override suspend fun seen(name: String, at: Instant) { seen += name }
+        override suspend fun setWhitelisted(name: String, value: Boolean) { if (value) white += name else white -= name }
+        override suspend fun isWhitelisted(name: String) = name in white
+    }
+
+    private class MemTasks : TaskStore {
+        val rows = MutableStateFlow<List<Task>>(emptyList())
+        override fun observeAll(): Flow<List<Task>> = rows
+        override suspend fun add(title: String, dueAt: Instant?, estimateMinutes: Int?, note: String, source: TaskSource): Long {
+            val id = rows.value.size + 1L
+            rows.value += Task(id, title, note, dueAt, estimateMinutes, source = source, createdAt = Instant.EPOCH)
+            return id
+        }
+        override suspend fun update(task: Task) { rows.value = rows.value.map { if (it.id == task.id) task else it } }
+        override suspend fun start(id: Long) = Unit
+        override suspend fun complete(id: Long) = Unit
+        override suspend fun reopen(id: Long) = Unit
+        override suspend fun delete(id: Long) = Unit
+    }
+
+    private class Rig(reply: AiResult, vararg whitelisted: String, var enabled: Boolean = true) {
+        val ai = FakeAi(reply)
+        val pending = MemPending()
+        val conversations = MemConversations(*whitelisted)
+        val tasks = MemTasks()
+        var millis = at("2026-11-17T13:20").toEpochMilli()
+        val engine = CaptureEngine(
+            ai, pending, conversations, tasks,
+            captureEnabled = { enabled },
+            clock = { Instant.ofEpochMilli(millis) },
+            zone = zone,
+            buffer = MessageBuffer(quietMillis = 45_000, maxBatch = 10),
+        )
+
+        suspend fun flushAfterQuiet() {
+            millis += 60_000
+            engine.flushDue()
+        }
+    }
+
+    @Test
+    fun notWhitelisted_neverReachesModel() = runTest {
+        val rig = Rig(AiResult.Ok(oneItem))
+        rig.engine.onWeChat(suspect)
+        rig.flushAfterQuiet()
+        assertTrue(rig.ai.calls.isEmpty())
+        assertTrue(rig.pending.rows.value.isEmpty())
+        assertEquals(listOf("高数二班"), rig.conversations.seen)
+    }
+
+    @Test
+    fun captureDisabled_neverReachesModel() = runTest {
+        val rig = Rig(AiResult.Ok(oneItem), "高数二班", enabled = false)
+        rig.engine.onWeChat(suspect)
+        rig.flushAfterQuiet()
+        assertTrue(rig.ai.calls.isEmpty())
+    }
+
+    @Test
+    fun nonSuspect_isDropped() = runTest {
+        val rig = Rig(AiResult.Ok(oneItem), "高数二班")
+        rig.engine.onWeChat(Incoming("高数二班", "张三", "哈哈哈"))
+        rig.flushAfterQuiet()
+        assertTrue(rig.ai.calls.isEmpty())
+        assertNull(rig.engine.nextDueAt())
+    }
+
+    @Test
+    fun whitelistedSuspect_becomesPending() = runTest {
+        val rig = Rig(AiResult.Ok(oneItem), "高数二班")
+        rig.engine.onWeChat(suspect)
+        assertTrue(rig.ai.calls.isEmpty())
+        rig.flushAfterQuiet()
+        val item = rig.pending.rows.value.single()
+        assertEquals("交实验报告", item.title)
+        assertEquals(at("2026-11-20T18:00"), item.dueAt)
+        assertEquals(120, item.estimateMinutes)
+        assertEquals("高数二班", item.origin)
+        assertEquals("张三: 实验报告周五 18 点前提交", item.originalText)
+        assertEquals(TaskSource.WECHAT, item.source)
+        assertTrue(item.aiParsed)
+        assertEquals(1, rig.ai.calls.size)
+    }
+
+    @Test
+    fun modelFailure_keepsOriginalText() = runTest {
+        val rig = Rig(AiResult.Failed("HTTP 500"), "高数二班")
+        rig.engine.onWeChat(suspect)
+        rig.flushAfterQuiet()
+        val item = rig.pending.rows.value.single()
+        assertEquals("张三: 实验报告周五 18 点前提交", item.title)
+        assertFalse(item.aiParsed)
+        assertNull(item.dueAt)
+    }
+
+    @Test
+    fun longOriginalIsCutTo40ForTheTitle() = runTest {
+        val rig = Rig(AiResult.Failed("断网"), "高数二班")
+        rig.engine.onWeChat(Incoming("高数二班", null, "提交".repeat(40)))
+        rig.flushAfterQuiet()
+        assertEquals(40, rig.pending.rows.value.single().title.length)
+    }
+
+    @Test
+    fun unparseableContent_keepsOriginalText() = runTest {
+        val rig = Rig(AiResult.Ok("不是 json"), "高数二班")
+        rig.engine.onWeChat(suspect)
+        rig.flushAfterQuiet()
+        assertFalse(rig.pending.rows.value.single().aiParsed)
+    }
+
+    @Test
+    fun emptyItems_createsNothing() = runTest {
+        val rig = Rig(AiResult.Ok("""{"items":[]}"""), "高数二班")
+        rig.engine.onWeChat(suspect)
+        rig.flushAfterQuiet()
+        assertTrue(rig.pending.rows.value.isEmpty())
+    }
+
+    @Test
+    fun share_goesStraightToModel() = runTest {
+        val rig = Rig(AiResult.Ok(oneItem))
+        rig.engine.onShare("哈哈哈", listOf(ByteArray(3)))
+        val item = rig.pending.rows.value.single()
+        assertEquals(TaskSource.SHARE, item.source)
+        assertEquals("分享", item.origin)
+        assertEquals(1, rig.ai.calls.single().second)
+    }
+
+    @Test
+    fun emptyShare_isIgnored() = runTest {
+        val rig = Rig(AiResult.Ok(oneItem))
+        rig.engine.onShare("  ", emptyList())
+        assertTrue(rig.ai.calls.isEmpty())
+    }
+
+    @Test
+    fun accept_createsTaskWithSource() = runTest {
+        val rig = Rig(AiResult.Ok(oneItem), "高数二班")
+        rig.engine.onWeChat(suspect)
+        rig.flushAfterQuiet()
+        rig.engine.accept(rig.pending.rows.value.single().id)
+        val task = rig.tasks.rows.value.single()
+        assertEquals("交实验报告", task.title)
+        assertEquals(TaskSource.WECHAT, task.source)
+        assertEquals(at("2026-11-20T18:00"), task.dueAt)
+        assertEquals(PendingState.ACCEPTED, rig.pending.rows.value.single().state)
+    }
+
+    @Test
+    fun ignore_createsNoTask() = runTest {
+        val rig = Rig(AiResult.Ok(oneItem), "高数二班")
+        rig.engine.onWeChat(suspect)
+        rig.flushAfterQuiet()
+        rig.engine.ignore(rig.pending.rows.value.single().id)
+        assertTrue(rig.tasks.rows.value.isEmpty())
+        assertEquals(PendingState.IGNORED, rig.pending.rows.value.single().state)
+    }
+
+    @Test
+    fun refine_updatesOnlyOnSingleItem() = runTest {
+        val rig = Rig(AiResult.Ok(oneItem))
+        val id = rig.tasks.add("周五前交实验报告", null)
+        rig.engine.refineQuickAdd(id, "周五前交实验报告")
+        assertEquals(at("2026-11-20T18:00"), rig.tasks.rows.value.single().dueAt)
+        assertEquals("交实验报告", rig.tasks.rows.value.single().title)
+
+        val two = Rig(AiResult.Ok("""{"items":[{"title":"a"},{"title":"b"}]}"""))
+        val other = two.tasks.add("买菜做饭", null)
+        two.engine.refineQuickAdd(other, "买菜做饭")
+        assertEquals("买菜做饭", two.tasks.rows.value.single().title)
+    }
+
+    @Test
+    fun refine_keepsDueTheUserPicked() = runTest {
+        val rig = Rig(AiResult.Ok(oneItem))
+        val id = rig.tasks.add("周五前交实验报告", at("2026-11-18T23:59"))
+        rig.engine.refineQuickAdd(id, "周五前交实验报告")
+        assertEquals(at("2026-11-18T23:59"), rig.tasks.rows.value.single().dueAt)
+    }
+}

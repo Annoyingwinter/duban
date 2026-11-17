@@ -17,6 +17,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("lock_notif_confirmed", false)
         set(value) = sp.edit().putBoolean("lock_notif_confirmed", value).apply()
 
+    var wechatCaptureEnabled: Boolean
+        get() = sp.getBoolean("wechat_capture_enabled", true)
+        set(value) = sp.edit().putBoolean("wechat_capture_enabled", value).apply()
+
     var onboardingDone: Boolean
         get() = sp.getBoolean("onboarding_done", false)
         set(value) = sp.edit().putBoolean("onboarding_done", value).apply()

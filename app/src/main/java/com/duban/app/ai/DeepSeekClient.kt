@@ -1,0 +1,87 @@
+package com.duban.app.ai
+
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+sealed class AiResult {
+    data class Ok(val content: String) : AiResult()
+    data class Failed(val reason: String) : AiResult()
+}
+
+fun interface AiChat {
+    /** Asks for a JSON object reply. Images are JPEG bytes. */
+    suspend fun chat(system: String, user: String, images: List<ByteArray>): AiResult
+}
+
+/** DeepSeek's OpenAI-compatible chat endpoint, called directly so the app needs no network library. */
+class DeepSeekClient(private val key: () -> String?) : AiChat {
+
+    override suspend fun chat(system: String, user: String, images: List<ByteArray>): AiResult =
+        request(system, user, images, jsonReply = true)
+
+    /** A plain round trip, for the "test connection" button. */
+    suspend fun ping(): AiResult = request("你是一个连通性测试。", "只回复两个字：正常", emptyList(), jsonReply = false)
+
+    private suspend fun request(system: String, user: String, images: List<ByteArray>, jsonReply: Boolean): AiResult =
+        withContext(Dispatchers.IO) {
+            val apiKey = key()?.trim().orEmpty()
+            if (apiKey.isEmpty()) return@withContext AiResult.Failed("没有填写 API key")
+
+            val userContent: Any = if (images.isEmpty()) user else JSONArray().apply {
+                put(JSONObject().put("type", "text").put("text", user))
+                images.forEach { bytes ->
+                    val data = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", data)))
+                }
+            }
+            val body = JSONObject()
+                .put("model", MODEL)
+                .put("stream", false)
+                .put("max_tokens", 1024)
+                .put("messages", JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", system))
+                    .put(JSONObject().put("role", "user").put("content", userContent)))
+            if (jsonReply) body.put("response_format", JSONObject().put("type", "json_object"))
+
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 15_000
+                    readTimeout = 60_000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Authorization", "Bearer $apiKey")
+                }
+                connection.outputStream.use { it.write(body.toString().toByteArray()) }
+                val code = connection.responseCode
+                if (code !in 200..299) return@withContext AiResult.Failed(describe(code))
+                val reply = connection.inputStream.bufferedReader().use { it.readText() }
+                val content = JSONObject(reply).getJSONArray("choices").getJSONObject(0)
+                    .getJSONObject("message").optString("content")
+                // In JSON mode the API may return only spaces when the model's output was not JSON.
+                if (content.isBlank()) AiResult.Failed("模型返回为空") else AiResult.Ok(content)
+            } catch (e: Exception) {
+                AiResult.Failed("网络错误：${e.javaClass.simpleName}")
+            } finally {
+                connection?.disconnect()
+            }
+        }
+
+    private fun describe(code: Int): String = when (code) {
+        401 -> "HTTP 401：API key 不对"
+        402 -> "HTTP 402：账户余额不足"
+        429 -> "HTTP 429：请求太频繁"
+        else -> "HTTP $code"
+    }
+
+    companion object {
+        const val ENDPOINT = "https://api.deepseek.com/chat/completions"
+        const val MODEL = "deepseek-flash"
+    }
+}
