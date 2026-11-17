@@ -26,6 +26,7 @@ import androidx.lifecycle.lifecycleScope
 import com.duban.app.MainActivity
 import com.duban.app.core.BoardComposer
 import com.duban.app.graph
+import com.duban.app.ui.DubanTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
@@ -56,14 +57,16 @@ class LockBoardActivity : ComponentActivity() {
             val now = rememberMinuteClock()
             val zone = ZoneId.systemDefault()
             val board = remember(tasks, now) { BoardComposer.compose(tasks, now.atZone(zone).toInstant(), zone) }
-            LockBoardScreen(
-                board = board,
-                now = now,
-                onStart = { id -> lifecycleScope.launch { store.start(id) } },
-                onComplete = { id -> lifecycleScope.launch { store.complete(id) } },
-                onOpenApp = ::openApp,
-                onDismiss = { close("用户划走") },
-            )
+            DubanTheme {
+                LockBoardScreen(
+                    board = board,
+                    now = now,
+                    onStart = { id -> lifecycleScope.launch { store.start(id) } },
+                    onComplete = { id -> lifecycleScope.launch { store.complete(id) } },
+                    onOpenApp = ::openApp,
+                    onDismiss = { close("用户划走") },
+                )
+            }
         }
     }
 

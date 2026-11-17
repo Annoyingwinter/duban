@@ -18,10 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -30,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,8 +60,14 @@ fun HomeScreen(vm: HomeViewModel, onOpenTask: (Long) -> Unit, onOpenSettings: ()
         modifier = Modifier.imePadding(),
         topBar = {
             TopAppBar(
-                title = { Text("督办") },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SealMark()
+                        Text("督办", modifier = Modifier.padding(start = 10.dp))
+                    }
+                },
                 actions = { TextButton(onClick = onOpenSettings) { Text("设置") } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
         bottomBar = { QuickAddBar(vm) },
@@ -104,7 +108,7 @@ private fun LazyListScope.section(
 ) {
     if (tasks.isEmpty()) return
     item(key = "header-$title") {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        SectionLabel(title, Modifier.padding(top = 6.dp))
     }
     items(tasks, key = { it.id }) { TaskRow(it, now, vm, onOpenTask) }
 }
@@ -118,8 +122,8 @@ private fun TaskRow(task: Task, now: Instant, vm: HomeViewModel, onOpenTask: (Lo
         task.estimateMinutes?.let(DueText::estimate),
     ).joinToString(" · ")
 
-    Card(modifier = Modifier.fillMaxWidth().clickable { onOpenTask(task.id) }) {
-        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.fillMaxWidth().paperCard().clickable { onOpenTask(task.id) }) {
+        Row(Modifier.padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
                     task.title,
@@ -137,9 +141,9 @@ private fun TaskRow(task: Task, now: Instant, vm: HomeViewModel, onOpenTask: (Lo
                 }
             }
             when (task.status) {
-                TaskStatus.TODO -> FilledTonalButton(onClick = { vm.start(task.id) }) { Text("开始") }
-                TaskStatus.DOING -> Button(onClick = { vm.complete(task.id) }) { Text("完成") }
-                TaskStatus.DONE -> TextButton(onClick = { vm.reopen(task.id) }) { Text("恢复") }
+                TaskStatus.TODO -> StampButton("开始", { vm.start(task.id) }, strong = false)
+                TaskStatus.DOING -> StampButton("完成", { vm.complete(task.id) })
+                TaskStatus.DONE -> StampButton("恢复", { vm.reopen(task.id) }, strong = false)
             }
         }
     }
@@ -162,7 +166,7 @@ private fun QuickAddBar(vm: HomeViewModel) {
         customMillis = null
     }
 
-    Surface(tonalElevation = 3.dp) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
@@ -196,7 +200,7 @@ private fun QuickAddBar(vm: HomeViewModel) {
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { submit() }),
                 )
-                Button(onClick = { submit() }, modifier = Modifier.padding(start = 8.dp)) { Text("记下") }
+                StampButton("记下", { submit() }, Modifier.padding(start = 10.dp))
             }
         }
     }
