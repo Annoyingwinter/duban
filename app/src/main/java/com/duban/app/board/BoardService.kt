@@ -16,12 +16,15 @@ import androidx.lifecycle.lifecycleScope
 import com.duban.app.core.BoardComposer
 import com.duban.app.core.StatusTextBuilder
 import com.duban.app.board.LockBoardPolicy.Decision
+import com.duban.app.capture.PendingNotification
 import com.duban.app.graph
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 
@@ -48,6 +51,22 @@ class BoardService : LifecycleService() {
         }
         ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         keepNotificationCurrent()
+        keepPendingCurrent()
+    }
+
+    /** Shows how many captured items wait for an answer, and drops resolved ones after a week. */
+    private fun keepPendingCurrent() {
+        lifecycleScope.launch {
+            graph.pending.observePending().map { it.size }.distinctUntilChanged().collect { count ->
+                PendingNotification.update(this@BoardService, count)
+            }
+        }
+        lifecycleScope.launch {
+            while (true) {
+                runCatching { graph.pending.purgeResolvedBefore(Instant.now().minus(Duration.ofDays(7))) }
+                delay(6 * 60 * 60_000L)
+            }
+        }
     }
 
     /** Mirrors the board into the notification; re-derived every 15 minutes so overdue text does not go stale. */
@@ -60,8 +79,9 @@ class BoardService : LifecycleService() {
             }
         }
         lifecycleScope.launch {
-            combine(graph.tasks.observeAll(), ticker) { tasks, _ ->
-                StatusTextBuilder.from(BoardComposer.compose(tasks, Instant.now(), zone))
+            combine(graph.tasks.observeAll(), graph.pending.observePending(), ticker) { tasks, pending, _ ->
+                val status = StatusTextBuilder.from(BoardComposer.compose(tasks, Instant.now(), zone))
+                if (pending.isEmpty()) status else status.copy(text = "${status.text}｜${pending.size} 条待确认")
             }.distinctUntilChanged().collect { status ->
                 val notification = StatusNotification.build(this@BoardService, status.title, status.text, status.lines)
                 runCatching {

@@ -45,6 +45,7 @@ private val dateFormat = DateTimeFormatter.ofPattern("EEEE · M月d日", Locale.
 @Composable
 fun LockBoardScreen(
     board: BoardState,
+    pendingCount: Int,
     now: LocalDateTime,
     onStart: (Long) -> Unit,
     onComplete: (Long) -> Unit,
@@ -107,6 +108,16 @@ fun LockBoardScreen(
                 Text(
                     "之后还有 ${board.laterCount} 件",
                     color = OnWallpaperSoft,
+                    fontSize = 14.sp,
+                    fontFamily = font,
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                )
+            }
+
+            if (pendingCount > 0) {
+                Text(
+                    "$pendingCount 条待确认 · 打开督办处理",
+                    color = OnWallpaper,
                     fontSize = 14.sp,
                     fontFamily = font,
                     modifier = Modifier.padding(horizontal = 6.dp),

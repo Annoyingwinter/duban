@@ -7,6 +7,9 @@ import com.duban.app.core.HomeSections
 import com.duban.app.core.QuickDue
 import com.duban.app.core.QuickDueChoice
 import com.duban.app.core.Task
+import com.duban.app.capture.CaptureRunner
+import com.duban.app.data.PendingItem
+import com.duban.app.data.PendingStore
 import com.duban.app.data.TaskStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +25,9 @@ import java.time.ZoneId
 
 class HomeViewModel(
     private val store: TaskStore,
+    private val pendingStore: PendingStore,
+    private val capture: CaptureRunner,
+    private val hasApiKey: () -> Boolean,
     private val clock: () -> Instant = Instant::now,
     val zone: ZoneId = ZoneId.systemDefault(),
 ) : ViewModel() {
@@ -42,9 +48,20 @@ class HomeViewModel(
 
     fun task(id: Long): Flow<Task?> = store.observeAll().map { tasks -> tasks.firstOrNull { it.id == id } }
 
+    val pending: StateFlow<List<PendingItem>> =
+        pendingStore.observePending().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Stored at once as typed; when a key is set the model then fills in what the sentence implies. */
     fun quickAdd(raw: String, choice: QuickDueChoice, customDue: Instant? = null) {
-        viewModelScope.launch { store.add(raw, customDue ?: QuickDue.resolve(choice, clock(), zone)) }
+        viewModelScope.launch {
+            val id = store.add(raw, customDue ?: QuickDue.resolve(choice, clock(), zone))
+            if (id != null && hasApiKey()) capture.refine(id, raw)
+        }
     }
+
+    fun acceptPending(id: Long) = capture.accept(id)
+    fun ignorePending(id: Long) = capture.ignore(id)
+    fun editPending(id: Long, title: String, dueAt: Instant?) = viewModelScope.launch { pendingStore.edit(id, title, dueAt) }
 
     fun save(task: Task) = viewModelScope.launch { store.update(task) }
     fun start(id: Long) = viewModelScope.launch { store.start(id) }

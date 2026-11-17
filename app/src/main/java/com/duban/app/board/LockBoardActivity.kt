@@ -50,9 +50,11 @@ class LockBoardActivity : ComponentActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         val store = graph.tasks
+        val pendingStore = graph.pending
         setContent {
             BackHandler { close("用户划走") }
             val tasks by store.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
+            val pending by pendingStore.observePending().collectAsStateWithLifecycle(initialValue = emptyList())
             // Recomposed every minute as well, so "已过期 N 分钟" and midnight roll over on their own.
             val now = rememberMinuteClock()
             val zone = ZoneId.systemDefault()
@@ -60,6 +62,7 @@ class LockBoardActivity : ComponentActivity() {
             DubanTheme {
                 LockBoardScreen(
                     board = board,
+                    pendingCount = pending.size,
                     now = now,
                     onStart = { id -> lifecycleScope.launch { store.start(id) } },
                     onComplete = { id -> lifecycleScope.launch { store.complete(id) } },

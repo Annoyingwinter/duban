@@ -22,13 +22,17 @@ private const val SETTINGS = "settings"
 private const val PERMISSIONS = "permissions"
 private const val ONBOARDING = "onboarding"
 private const val DIAG = "diag"
+private const val AI = "ai"
 private const val EDIT_PREFIX = "edit:"
 
 /** A handful of screens and a shallow back stack: a string route is enough. */
 @Composable
 fun App() {
     val context = LocalContext.current
-    val vm: HomeViewModel = viewModel { HomeViewModel(context.graph.tasks) }
+    val graph = context.graph
+    val vm: HomeViewModel = viewModel {
+        HomeViewModel(graph.tasks, graph.pending, graph.capture, hasApiKey = { graph.secrets.apiKey != null })
+    }
     val prefs = context.graph.prefs
     var route by rememberSaveable { mutableStateOf(if (prefs.onboardingDone) HOME else ONBOARDING) }
     BackHandler(enabled = route != HOME) { route = HOME }
@@ -42,7 +46,9 @@ fun App() {
             onBack = { route = HOME },
             onOpenPermissions = { route = PERMISSIONS },
             onOpenDiag = { route = DIAG },
+            onOpenAi = { route = AI },
         )
+        route == AI -> AiSettingsScreen(onBack = { route = SETTINGS })
         route == PERMISSIONS -> PermissionGuideScreen(onboarding = false, onClose = { route = SETTINGS })
         route == DIAG -> DiagScreen(onBack = { route = SETTINGS })
         route.startsWith(EDIT_PREFIX) -> TaskEditScreen(

@@ -54,6 +54,7 @@ import java.time.format.DateTimeFormatter
 fun HomeScreen(vm: HomeViewModel, onOpenTask: (Long) -> Unit, onOpenSettings: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val sections = state.sections
+    val pending by vm.pending.collectAsStateWithLifecycle()
     var showDone by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
@@ -72,7 +73,7 @@ fun HomeScreen(vm: HomeViewModel, onOpenTask: (Long) -> Unit, onOpenSettings: ()
         },
         bottomBar = { QuickAddBar(vm) },
     ) { padding ->
-        if (sections.isEmpty) {
+        if (sections.isEmpty && pending.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 Text("还没有待办。在下面记一句。", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -83,6 +84,10 @@ fun HomeScreen(vm: HomeViewModel, onOpenTask: (Long) -> Unit, onOpenSettings: ()
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (pending.isNotEmpty()) {
+                item(key = "header-pending") { SectionLabel("待确认 ${pending.size}", Modifier.padding(top = 6.dp)) }
+                items(pending, key = { "p${it.id}" }) { PendingCard(it, state.now, vm.zone, vm) }
+            }
             section("进行中", sections.doing, state.now, vm, onOpenTask)
             section("今天", sections.today, state.now, vm, onOpenTask)
             section("之后", sections.later, state.now, vm, onOpenTask)

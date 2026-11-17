@@ -38,7 +38,7 @@ import com.duban.app.graph
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onOpenPermissions: () -> Unit, onOpenDiag: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onOpenPermissions: () -> Unit, onOpenDiag: () -> Unit, onOpenAi: () -> Unit) {
     val prefs = LocalContext.current.graph.prefs
     var boardEnabled by remember { mutableStateOf(prefs.boardEnabled) }
     BackHandler(onBack = onBack)
@@ -60,6 +60,8 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPermissions: () -> Unit, onOpenDiag
                 }
                 Switch(checked = boardEnabled, onCheckedChange = { boardEnabled = it; prefs.boardEnabled = it })
             }
+            HorizontalDivider()
+            SettingsLink("AI 与采集", "填 API key、选微信白名单", onOpenAi)
             HorizontalDivider()
             SettingsLink("权限设置", "看板不显示、隔夜消失时先看这里", onOpenPermissions)
             HorizontalDivider()

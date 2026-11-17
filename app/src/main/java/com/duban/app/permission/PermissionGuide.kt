@@ -43,7 +43,7 @@ import com.duban.app.board.BoardService
 import com.duban.app.data.Prefs
 import com.duban.app.graph
 
-enum class PermissionId { NOTIFICATIONS, OVERLAY, BATTERY, HONOR_STARTUP, LOCK_NOTIF_CONTENT }
+enum class PermissionId { NOTIFICATIONS, OVERLAY, BATTERY, NOTIFICATION_ACCESS, HONOR_STARTUP, LOCK_NOTIF_CONTENT }
 
 /** [selfReported] items cannot be detected by the app; the user ticks them off. */
 data class PermissionItem(
@@ -78,6 +78,13 @@ class PermissionChecker(private val context: Context, private val prefs: Prefs) 
             selfReported = false,
         ),
         PermissionItem(
+            PermissionId.NOTIFICATION_ACCESS, "读取通知（通知使用权）",
+            "读微信通知靠它。只处理你在白名单里勾选的会话，不碰微信本身。",
+            "在列表里找到督办，打开开关。系统可能会多弹一次风险提示，确认即可。",
+            NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName),
+            selfReported = false,
+        ),
+        PermissionItem(
             PermissionId.HONOR_STARTUP, "荣耀应用启动管理",
             "荣耀系统默认会自动管理后台，重启手机后督办起不来。",
             "设置 → 应用 → 应用启动管理 → 督办：关闭自动管理，打开允许自启动、允许关联启动、允许后台活动。",
@@ -108,6 +115,7 @@ class PermissionChecker(private val context: Context, private val prefs: Prefs) 
                 .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
             PermissionId.OVERLAY -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)
             PermissionId.BATTERY -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)
+            PermissionId.NOTIFICATION_ACCESS -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
             PermissionId.HONOR_STARTUP -> details
             PermissionId.LOCK_NOTIF_CONTENT -> Intent("android.settings.NOTIFICATION_SETTINGS")
         }
