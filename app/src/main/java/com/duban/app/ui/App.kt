@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.duban.app.graph
+import com.duban.app.permission.PermissionGuideScreen
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -29,18 +30,32 @@ fun DubanTheme(content: @Composable () -> Unit) {
 
 private const val HOME = "home"
 private const val SETTINGS = "settings"
+private const val PERMISSIONS = "permissions"
+private const val ONBOARDING = "onboarding"
+private const val DIAG = "diag"
 private const val EDIT_PREFIX = "edit:"
 
-/** Three screens and a back stack of one: a string route is enough. */
+/** A handful of screens and a shallow back stack: a string route is enough. */
 @Composable
 fun App() {
     val context = LocalContext.current
     val vm: HomeViewModel = viewModel { HomeViewModel(context.graph.tasks) }
-    var route by rememberSaveable { mutableStateOf(HOME) }
+    val prefs = context.graph.prefs
+    var route by rememberSaveable { mutableStateOf(if (prefs.onboardingDone) HOME else ONBOARDING) }
     BackHandler(enabled = route != HOME) { route = HOME }
 
     when {
-        route == SETTINGS -> DebugScreen(onBack = { route = HOME })
+        route == ONBOARDING -> PermissionGuideScreen(onboarding = true, onClose = {
+            prefs.onboardingDone = true
+            route = HOME
+        })
+        route == SETTINGS -> SettingsScreen(
+            onBack = { route = HOME },
+            onOpenPermissions = { route = PERMISSIONS },
+            onOpenDiag = { route = DIAG },
+        )
+        route == PERMISSIONS -> PermissionGuideScreen(onboarding = false, onClose = { route = SETTINGS })
+        route == DIAG -> DiagScreen(onBack = { route = SETTINGS })
         route.startsWith(EDIT_PREFIX) -> TaskEditScreen(
             vm = vm,
             taskId = route.removePrefix(EDIT_PREFIX).toLong(),
