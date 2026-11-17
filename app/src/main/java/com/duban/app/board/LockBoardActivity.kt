@@ -10,15 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,17 +18,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import com.duban.app.MainActivity
+import com.duban.app.core.BoardComposer
 import com.duban.app.graph
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import java.time.ZoneId
 
 /** Shown above the system lock screen. It never stays once the device is unlocked. */
 class LockBoardActivity : ComponentActivity() {
@@ -55,9 +48,22 @@ class LockBoardActivity : ComponentActivity() {
             IntentFilter(Intent.ACTION_USER_PRESENT),
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        val store = graph.tasks
         setContent {
             BackHandler { close("用户划走") }
-            SpikeBoard(onSwipeUp = { close("用户划走") })
+            val tasks by store.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
+            // Recomposed every minute as well, so "已过期 N 分钟" and midnight roll over on their own.
+            val now = rememberMinuteClock()
+            val zone = ZoneId.systemDefault()
+            val board = remember(tasks, now) { BoardComposer.compose(tasks, now.atZone(zone).toInstant(), zone) }
+            LockBoardScreen(
+                board = board,
+                now = now,
+                onStart = { id -> lifecycleScope.launch { store.start(id) } },
+                onComplete = { id -> lifecycleScope.launch { store.complete(id) } },
+                onOpenApp = ::openApp,
+                onDismiss = { close("用户划走") },
+            )
         }
     }
 
@@ -81,6 +87,17 @@ class LockBoardActivity : ComponentActivity() {
     override fun onDestroy() {
         runCatching { unregisterReceiver(unlockReceiver) }
         super.onDestroy()
+    }
+
+    /** Asks the system to unlock first; the app opens only after the user gets through. */
+    private fun openApp() {
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() {
+                startActivity(Intent(this@LockBoardActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                close("打开应用")
+            }
+        })
     }
 
     private fun close(reason: String) {
@@ -117,39 +134,4 @@ internal fun Modifier.swipeUpToDismiss(onSwipeUp: () -> Unit): Modifier = pointe
         onDragStart = { total = 0f },
         onDragEnd = { if (total < -120.dp.toPx()) onSwipeUp() },
     ) { _, drag -> total += drag }
-}
-
-@Composable
-private fun SpikeBoard(onSwipeUp: () -> Unit) {
-    val now = rememberMinuteClock()
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Color(0xFF0B0F1A))
-            .swipeUpToDismiss(onSwipeUp)
-            .systemBarsPadding()
-            .padding(horizontal = 28.dp, vertical = 48.dp),
-    ) {
-        Text(
-            now.format(DateTimeFormatter.ofPattern("HH:mm")),
-            color = Color.White,
-            fontSize = 64.sp,
-            fontWeight = FontWeight.Light,
-        )
-        Text(
-            now.format(DateTimeFormatter.ofPattern("EEEE M月d日", Locale.CHINA)),
-            color = Color(0xFFB8C0D4),
-            fontSize = 16.sp,
-        )
-        Spacer(Modifier.height(40.dp))
-        Text("下一件", color = Color(0xFF8E9AB8), fontSize = 14.sp)
-        Text("这是看板测试", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(32.dp))
-        Text("今天", color = Color(0xFF8E9AB8), fontSize = 14.sp)
-        listOf("示例待办一", "示例待办二", "示例待办三").forEach {
-            Text("· $it", color = Color(0xFFE3E8F4), fontSize = 18.sp, modifier = Modifier.padding(top = 8.dp))
-        }
-        Spacer(Modifier.weight(1f))
-        Text("上滑或按返回，回到系统锁屏", color = Color(0xFF6B7690), fontSize = 13.sp)
-    }
 }

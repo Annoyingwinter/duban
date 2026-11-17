@@ -1,6 +1,7 @@
 package com.duban.app.board
 
 import android.app.KeyguardManager
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -11,8 +12,18 @@ import android.provider.Settings
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.lifecycleScope
+import com.duban.app.core.BoardComposer
+import com.duban.app.core.StatusTextBuilder
 import com.duban.app.board.LockBoardPolicy.Decision
 import com.duban.app.graph
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
 
 /** Keeps the status notification alive and brings the board up when the screen goes off. */
 class BoardService : LifecycleService() {
@@ -36,6 +47,28 @@ class BoardService : LifecycleService() {
             addAction(Intent.ACTION_SCREEN_ON)
         }
         ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        keepNotificationCurrent()
+    }
+
+    /** Mirrors the board into the notification; re-derived every 15 minutes so overdue text does not go stale. */
+    private fun keepNotificationCurrent() {
+        val zone = ZoneId.systemDefault()
+        val ticker = flow {
+            while (true) {
+                emit(Unit)
+                delay(15 * 60_000L)
+            }
+        }
+        lifecycleScope.launch {
+            combine(graph.tasks.observeAll(), ticker) { tasks, _ ->
+                StatusTextBuilder.from(BoardComposer.compose(tasks, Instant.now(), zone))
+            }.distinctUntilChanged().collect { status ->
+                val notification = StatusNotification.build(this@BoardService, status.title, status.text, status.lines)
+                runCatching {
+                    getSystemService(NotificationManager::class.java).notify(StatusNotification.NOTIFICATION_ID, notification)
+                }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
