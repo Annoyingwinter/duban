@@ -86,8 +86,8 @@ class PermissionChecker(private val context: Context, private val prefs: Prefs) 
         ),
         PermissionItem(
             PermissionId.HONOR_STARTUP, "荣耀应用启动管理",
-            "荣耀系统默认会自动管理后台，重启手机后督办起不来。",
-            "设置 → 应用 → 应用启动管理 → 督办：关闭自动管理，打开允许自启动、允许关联启动、允许后台活动。",
+            "这是督办几小时后自己消失的最常见原因：荣耀默认自动管理后台，会把它关掉并且不让它再起来。",
+            "设置 → 应用 → 应用启动管理 → 督办：关闭自动管理，打开允许自启动、允许关联启动、允许后台活动。再到最近任务界面，把督办的卡片往下拉一下上锁，防止一键清理把它关掉。",
             prefs.honorStartupConfirmed, selfReported = true,
         ),
         PermissionItem(

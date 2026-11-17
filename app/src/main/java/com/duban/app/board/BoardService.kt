@@ -42,6 +42,7 @@ class BoardService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
+        running = true
         graph.diag.log(TAG, "服务启动")
         StatusNotification.ensureChannel(this)
         goForeground()
@@ -100,8 +101,16 @@ class BoardService : LifecycleService() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(screenReceiver) }
+        running = false
         graph.diag.log(TAG, "服务销毁")
         super.onDestroy()
+    }
+
+    /** Swiping the app out of recents must not take the board with it. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        graph.diag.log(TAG, "应用被从最近任务划掉")
+        Watchdog.restartSoon(this)
+        super.onTaskRemoved(rootIntent)
     }
 
     private fun goForeground() {
@@ -134,6 +143,11 @@ class BoardService : LifecycleService() {
 
     companion object {
         private const val TAG = "svc"
+
+        /** True while the service lives in this process; a killed process starts again at false. */
+        @Volatile
+        var running: Boolean = false
+            private set
 
         fun start(context: Context) {
             runCatching {

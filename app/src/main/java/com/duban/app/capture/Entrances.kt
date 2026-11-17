@@ -11,6 +11,7 @@ import android.service.notification.StatusBarNotification
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
+import com.duban.app.board.Watchdog
 import com.duban.app.core.WeChatParser
 import com.duban.app.graph
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,8 @@ class WeChatListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         graph.diag.log(TAG, "通知监听已连接")
+        // The system rebinds this listener after it kills the app, which makes it a reliable way back.
+        Watchdog.ensureRunning(this, "通知监听连接")
     }
 
     override fun onListenerDisconnected() {
@@ -33,6 +36,7 @@ class WeChatListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        Watchdog.ensureRunning(this, "收到通知")
         if (sbn.packageName != WECHAT_PACKAGE || sbn.isOngoing) return
         val notification = sbn.notification
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return

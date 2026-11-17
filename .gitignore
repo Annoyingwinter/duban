@@ -9,3 +9,5 @@ secrets.properties
 *.aab
 .DS_Store
 .superpowers/
+hs_err_pid*.log
+replay_pid*.log

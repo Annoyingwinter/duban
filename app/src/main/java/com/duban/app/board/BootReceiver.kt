@@ -12,5 +12,6 @@ class BootReceiver : BroadcastReceiver() {
         context.graph.diag.log("boot", "开机启动")
         // BoardService.start already catches and logs a refused start.
         BoardService.start(context)
+        Watchdog.schedule(context)
     }
 }
