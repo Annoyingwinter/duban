@@ -1,0 +1,91 @@
+package com.duban.app.board
+
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.provider.Settings
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleService
+import com.duban.app.board.LockBoardPolicy.Decision
+import com.duban.app.graph
+
+/** Keeps the status notification alive and brings the board up when the screen goes off. */
+class BoardService : LifecycleService() {
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> onScreenChange("息屏", screenOn = false)
+                Intent.ACTION_SCREEN_ON -> onScreenChange("亮屏", screenOn = true)
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        graph.diag.log(TAG, "服务启动")
+        StatusNotification.ensureChannel(this)
+        goForeground()
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+        // A null intent means the system restarted the service; onCreate already did the full setup.
+        if (intent == null) graph.diag.log(TAG, "被系统重启")
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(screenReceiver) }
+        graph.diag.log(TAG, "服务销毁")
+        super.onDestroy()
+    }
+
+    private fun goForeground() {
+        val notification = StatusNotification.build(this, "督办正在运行", "锁屏看板已就绪", emptyList())
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        runCatching { ServiceCompat.startForeground(this, StatusNotification.NOTIFICATION_ID, notification, type) }
+            .onFailure { graph.diag.log(TAG, "进入前台失败: $it") }
+    }
+
+    private fun onScreenChange(label: String, screenOn: Boolean) {
+        val enabled = graph.prefs.boardEnabled
+        val overlay = Settings.canDrawOverlays(this)
+        val showing = LockBoardActivity.showing
+        val decision = if (screenOn) {
+            val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+            LockBoardPolicy.onScreenOn(enabled, overlay, locked, showing)
+        } else {
+            LockBoardPolicy.onScreenOff(enabled, overlay, showing)
+        }
+        graph.diag.log(TAG, "$label -> $decision")
+        if (decision == Decision.LAUNCH) launchBoard()
+    }
+
+    private fun launchBoard() {
+        val intent = Intent(this, LockBoardActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        runCatching { startActivity(intent) }
+            .onFailure { graph.diag.log(TAG, "拉起失败: $it") }
+    }
+
+    companion object {
+        private const val TAG = "svc"
+
+        fun start(context: Context) {
+            runCatching {
+                ContextCompat.startForegroundService(context, Intent(context, BoardService::class.java))
+            }.onFailure { context.graph.diag.log(TAG, "启动服务失败: $it") }
+        }
+    }
+}
