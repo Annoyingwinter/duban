@@ -40,7 +40,8 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AiSettingsScreen(onBack: () -> Unit) {
-    val graph = LocalContext.current.graph
+    val context = LocalContext.current
+    val graph = context.graph
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
     BackHandler(onBack = onBack)
@@ -72,11 +73,24 @@ fun AiSettingsScreen(onBack: () -> Unit) {
                         value = keyInput,
                         onValueChange = { keyInput = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("API key") },
+                        label = { Text("或者手动输入 API key") },
                         placeholder = { Text("sk-...") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                     )
+                    // One tap for the usual case: the key was just copied from the DeepSeek console.
+                    StampButton("粘贴剪贴板里的 key 并保存", {
+                        val clip = context.getSystemService(android.content.ClipboardManager::class.java)
+                            .primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                        if (clip.isNullOrEmpty()) {
+                            testResult = "剪贴板是空的。先去复制 key，再回来点这里。"
+                        } else {
+                            graph.secrets.apiKey = clip
+                            savedKey = graph.secrets.apiKey
+                            keyInput = ""
+                            testResult = "已保存。点“测试连接”确认能用。"
+                        }
+                    })
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StampButton("保存", {
                             if (keyInput.isNotBlank()) {
