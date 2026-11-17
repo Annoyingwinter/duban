@@ -8,3 +8,4 @@ secrets.properties
 *.apk
 *.aab
 .DS_Store
+.superpowers/
