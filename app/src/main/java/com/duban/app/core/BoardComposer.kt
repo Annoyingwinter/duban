@@ -17,6 +17,10 @@ data class BoardState(
     val today: List<BoardItem>,
     val moreTodayCount: Int,
     val laterCount: Int,
+    /** The class going on now or starting soon. */
+    val classItem: ScheduleItem? = null,
+    /** The nearest exam within the next month. */
+    val examItem: ScheduleItem? = null,
 )
 
 /** Turns the open tasks into what the lock screen shows: one next thing first, then today. */
@@ -60,14 +64,18 @@ data class StatusText(val title: String, val text: String, val lines: List<Strin
 /** Text for the always-on notification, derived from the same board state. */
 object StatusTextBuilder {
     fun from(board: BoardState): StatusText {
-        val next = board.next ?: return StatusText("现在没有待办", "想到什么就记一句", emptyList())
+        val classLine = board.classItem?.let { "· 课：${it.title} · ${it.detail}" }
+        val examLine = board.examItem?.let { "· ${it.title} · ${it.detail}" }
+        val next = board.next ?: return StatusText("现在没有待办", "想到什么就记一句", listOfNotNull(classLine, examLine))
         val label = if (next.status == TaskStatus.DOING) "进行中" else "未开始"
         val head = listOfNotNull(next.dueText, next.estimateText, label).joinToString(" · ")
         val remaining = board.today.size + board.moreTodayCount
         return StatusText(
             title = "下一件：${next.title}",
             text = if (remaining > 0) "$head｜今天还有 $remaining 件" else head,
-            lines = board.today.map { item -> "· ${item.title}" + (item.dueText?.let { " · $it" } ?: "") },
+            lines = listOfNotNull(classLine) +
+                board.today.map { item -> "· ${item.title}" + (item.dueText?.let { " · $it" } ?: "") } +
+                listOfNotNull(examLine),
         )
     }
 }

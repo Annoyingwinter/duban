@@ -32,6 +32,25 @@ class StatusTextBuilderTest {
         )
     }
 
+    private val cls = ScheduleItem("高数 · 逸夫楼302", "08:00 开始，还有 40 分钟", false)
+    private val exam = ScheduleItem("大学物理考试", "还有 9 天", false)
+
+    @Test
+    fun classFirstExamLast() {
+        val board = BoardState(item(1, "a"), listOf(item(2, "b")), 0, 0, classItem = cls, examItem = exam)
+        assertEquals(
+            listOf("· 课：高数 · 逸夫楼302 · 08:00 开始，还有 40 分钟", "· b", "· 大学物理考试 · 还有 9 天"),
+            StatusTextBuilder.from(board).lines,
+        )
+    }
+
+    @Test
+    fun noTasksStillShowsClass() {
+        val status = StatusTextBuilder.from(BoardState(null, emptyList(), 0, 0, classItem = cls))
+        assertEquals("现在没有待办", status.title)
+        assertEquals(listOf("· 课：高数 · 逸夫楼302 · 08:00 开始，还有 40 分钟"), status.lines)
+    }
+
     @Test
     fun doingLabelAndNoRemainder() {
         val board = BoardState(item(1, "写代码", status = TaskStatus.DOING), emptyList(), 0, 0)
