@@ -17,6 +17,7 @@ import com.duban.app.core.BoardComposer
 import com.duban.app.core.StatusTextBuilder
 import com.duban.app.board.LockBoardPolicy.Decision
 import com.duban.app.capture.PendingNotification
+import com.duban.app.schedule.ReminderAlarm
 import com.duban.app.graph
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
@@ -53,6 +54,16 @@ class BoardService : LifecycleService() {
         ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         keepNotificationCurrent()
         keepPendingCurrent()
+        keepRemindersArmed()
+    }
+
+    /** Re-arms the next class or exam reminder whenever the timetable or semester settings change. */
+    private fun keepRemindersArmed() {
+        lifecycleScope.launch {
+            graph.scheduleSnapshots.collect { snapshot ->
+                ReminderAlarm.arm(this@BoardService, snapshot.nextReminder(Instant.now(), ZoneId.systemDefault()))
+            }
+        }
     }
 
     /** Shows how many captured items wait for an answer, and drops resolved ones after a week. */
@@ -80,8 +91,9 @@ class BoardService : LifecycleService() {
             }
         }
         lifecycleScope.launch {
-            combine(graph.tasks.observeAll(), graph.pending.observePending(), ticker) { tasks, pending, _ ->
-                val status = StatusTextBuilder.from(BoardComposer.compose(tasks, Instant.now(), zone))
+            combine(graph.tasks.observeAll(), graph.pending.observePending(), graph.scheduleSnapshots, ticker) { tasks, pending, schedule, _ ->
+                val now = Instant.now()
+                val status = StatusTextBuilder.from(schedule.decorate(BoardComposer.compose(tasks, now, zone), now, zone))
                 if (pending.isEmpty()) status else status.copy(text = "${status.text}｜${pending.size} 条待确认")
             }.distinctUntilChanged().collect { status ->
                 val notification = StatusNotification.build(this@BoardService, status.title, status.text, status.lines)

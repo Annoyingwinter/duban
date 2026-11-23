@@ -65,6 +65,15 @@ fun LockBoardScreen(
                 Text(now.format(dateFormat), color = OnWallpaperSoft, fontSize = 15.sp, fontFamily = font)
             }
 
+            board.classItem?.let { cls ->
+                PaperCard {
+                    SectionLabel(if (cls.detail.startsWith("上课中")) "正在上课" else "下一节课")
+                    Text(cls.title, color = palette.ink, fontSize = 22.sp, fontFamily = font, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(cls.detail, color = if (cls.urgent) palette.seal else palette.inkSoft, fontSize = 14.sp, fontFamily = font)
+                }
+            }
+
             PaperCard {
                 val next = board.next
                 if (next == null) {
@@ -102,6 +111,17 @@ fun LockBoardScreen(
                         Text("还有 ${board.moreTodayCount} 件", color = palette.inkSoft, fontSize = 13.sp, fontFamily = font)
                     }
                 }
+            }
+
+            board.examItem?.let { exam ->
+                Text(
+                    "${exam.title} · ${exam.detail}",
+                    color = if (exam.urgent) palette.warn else OnWallpaper,
+                    fontSize = 15.sp,
+                    fontFamily = font,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                )
             }
 
             if (board.laterCount > 0) {

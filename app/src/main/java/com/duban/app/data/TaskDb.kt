@@ -80,12 +80,13 @@ interface TaskDao {
 }
 
 @Database(
-    entities = [TaskEntity::class, PendingEntity::class, ConversationEntity::class],
-    version = 2,
+    entities = [TaskEntity::class, PendingEntity::class, ConversationEntity::class, CourseEntity::class, ExamEntity::class],
+    version = 3,
     exportSchema = false,
 )
 abstract class DubanDb : RoomDatabase() {
     abstract fun taskDao(): TaskDao
     abstract fun pendingDao(): PendingDao
     abstract fun conversationDao(): ConversationDao
+    abstract fun scheduleDao(): ScheduleDao
 }

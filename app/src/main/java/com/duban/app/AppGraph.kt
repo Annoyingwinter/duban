@@ -8,6 +8,11 @@ import com.duban.app.capture.CaptureRunner
 import com.duban.app.data.ConversationStore
 import com.duban.app.data.DubanDb
 import com.duban.app.data.MIGRATION_1_2
+import com.duban.app.data.MIGRATION_2_3
+import com.duban.app.data.RoomScheduleStore
+import com.duban.app.data.ScheduleStore
+import com.duban.app.data.SemesterStore
+import com.duban.app.data.scheduleSnapshots
 import com.duban.app.data.PendingStore
 import com.duban.app.data.RoomConversationStore
 import com.duban.app.data.RoomPendingStore
@@ -26,11 +31,14 @@ class AppGraph(app: Application) {
     val secrets = SecretStore(app)
 
     private val db: DubanDb by lazy {
-        Room.databaseBuilder(app, DubanDb::class.java, "duban.db").addMigrations(MIGRATION_1_2).build()
+        Room.databaseBuilder(app, DubanDb::class.java, "duban.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
     }
     val tasks: TaskStore by lazy { TaskRepository(db.taskDao()) }
     val pending: PendingStore by lazy { RoomPendingStore(db.pendingDao()) }
     val conversations: ConversationStore by lazy { RoomConversationStore(db.conversationDao()) }
+    val schedule: ScheduleStore by lazy { RoomScheduleStore(db.scheduleDao()) }
+    val semester = SemesterStore(app)
+    val scheduleSnapshots by lazy { scheduleSnapshots(schedule, semester) }
 
     val ai by lazy { DeepSeekClient { secrets.apiKey } }
     val capture: CaptureRunner by lazy {

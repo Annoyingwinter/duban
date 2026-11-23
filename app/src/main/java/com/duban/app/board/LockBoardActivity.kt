@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.duban.app.MainActivity
 import com.duban.app.core.BoardComposer
+import com.duban.app.core.ScheduleSnapshot
 import com.duban.app.graph
 import com.duban.app.ui.DubanTheme
 import kotlinx.coroutines.launch
@@ -51,14 +52,19 @@ class LockBoardActivity : ComponentActivity() {
         )
         val store = graph.tasks
         val pendingStore = graph.pending
+        val snapshots = graph.scheduleSnapshots
         setContent {
             BackHandler { close("用户划走") }
             val tasks by store.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
             val pending by pendingStore.observePending().collectAsStateWithLifecycle(initialValue = emptyList())
+            val schedule by snapshots.collectAsStateWithLifecycle(initialValue = ScheduleSnapshot.EMPTY)
             // Recomposed every minute as well, so "已过期 N 分钟" and midnight roll over on their own.
             val now = rememberMinuteClock()
             val zone = ZoneId.systemDefault()
-            val board = remember(tasks, now) { BoardComposer.compose(tasks, now.atZone(zone).toInstant(), zone) }
+            val board = remember(tasks, schedule, now) {
+                val instant = now.atZone(zone).toInstant()
+                schedule.decorate(BoardComposer.compose(tasks, instant, zone), instant, zone)
+            }
             DubanTheme {
                 LockBoardScreen(
                     board = board,
