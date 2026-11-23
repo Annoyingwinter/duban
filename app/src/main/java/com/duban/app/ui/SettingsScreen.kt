@@ -61,7 +61,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPermissions: () -> Unit, onOpenDiag
                 Switch(checked = boardEnabled, onCheckedChange = { boardEnabled = it; prefs.boardEnabled = it })
             }
             HorizontalDivider()
-            SettingsLink("AI 与采集", "填 API key、选微信白名单", onOpenAi)
+            SettingsLink("AI 与采集", "填 API key、选应用和白名单", onOpenAi)
             HorizontalDivider()
             SettingsLink("权限设置", "看板不显示、隔夜消失时先看这里", onOpenPermissions)
             HorizontalDivider()

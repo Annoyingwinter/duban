@@ -102,7 +102,7 @@ class CaptureEngineTest {
     @Test
     fun notWhitelisted_neverReachesModel() = runTest {
         val rig = Rig(AiResult.Ok(oneItem))
-        rig.engine.onWeChat(suspect)
+        rig.engine.onNotification(suspect)
         rig.flushAfterQuiet()
         assertTrue(rig.ai.calls.isEmpty())
         assertTrue(rig.pending.rows.value.isEmpty())
@@ -112,7 +112,7 @@ class CaptureEngineTest {
     @Test
     fun captureDisabled_neverReachesModel() = runTest {
         val rig = Rig(AiResult.Ok(oneItem), "高数二班", enabled = false)
-        rig.engine.onWeChat(suspect)
+        rig.engine.onNotification(suspect)
         rig.flushAfterQuiet()
         assertTrue(rig.ai.calls.isEmpty())
     }
@@ -120,7 +120,7 @@ class CaptureEngineTest {
     @Test
     fun nonSuspect_isDropped() = runTest {
         val rig = Rig(AiResult.Ok(oneItem), "高数二班")
-        rig.engine.onWeChat(Incoming("高数二班", "张三", "哈哈哈"))
+        rig.engine.onNotification(Incoming("高数二班", "张三", "哈哈哈"))
         rig.flushAfterQuiet()
         assertTrue(rig.ai.calls.isEmpty())
         assertNull(rig.engine.nextDueAt())
@@ -129,7 +129,7 @@ class CaptureEngineTest {
     @Test
     fun whitelistedSuspect_becomesPending() = runTest {
         val rig = Rig(AiResult.Ok(oneItem), "高数二班")
-        rig.engine.onWeChat(suspect)
+        rig.engine.onNotification(suspect)
         assertTrue(rig.ai.calls.isEmpty())
         rig.flushAfterQuiet()
         val item = rig.pending.rows.value.single()
@@ -144,9 +144,19 @@ class CaptureEngineTest {
     }
 
     @Test
+    fun qqMessage_keepsItsSource() = runTest {
+        val rig = Rig(AiResult.Ok(oneItem), "QQ · 高数群")
+        rig.engine.onNotification(Incoming("QQ · 高数群", "张三", "实验报告周五前提交", TaskSource.QQ))
+        rig.flushAfterQuiet()
+        val item = rig.pending.rows.value.single()
+        assertEquals(TaskSource.QQ, item.source)
+        assertEquals("QQ · 高数群", item.origin)
+    }
+
+    @Test
     fun modelFailure_keepsOriginalText() = runTest {
         val rig = Rig(AiResult.Failed("HTTP 500"), "高数二班")
-        rig.engine.onWeChat(suspect)
+        rig.engine.onNotification(suspect)
         rig.flushAfterQuiet()
         val item = rig.pending.rows.value.single()
         assertEquals("张三: 实验报告周五 18 点前提交", item.title)
@@ -157,7 +167,7 @@ class CaptureEngineTest {
     @Test
     fun longOriginalIsCutTo40ForTheTitle() = runTest {
         val rig = Rig(AiResult.Failed("断网"), "高数二班")
-        rig.engine.onWeChat(Incoming("高数二班", null, "提交".repeat(40)))
+        rig.engine.onNotification(Incoming("高数二班", null, "提交".repeat(40)))
         rig.flushAfterQuiet()
         assertEquals(40, rig.pending.rows.value.single().title.length)
     }
@@ -165,7 +175,7 @@ class CaptureEngineTest {
     @Test
     fun unparseableContent_keepsOriginalText() = runTest {
         val rig = Rig(AiResult.Ok("不是 json"), "高数二班")
-        rig.engine.onWeChat(suspect)
+        rig.engine.onNotification(suspect)
         rig.flushAfterQuiet()
         assertFalse(rig.pending.rows.value.single().aiParsed)
     }
@@ -173,7 +183,7 @@ class CaptureEngineTest {
     @Test
     fun emptyItems_createsNothing() = runTest {
         val rig = Rig(AiResult.Ok("""{"items":[]}"""), "高数二班")
-        rig.engine.onWeChat(suspect)
+        rig.engine.onNotification(suspect)
         rig.flushAfterQuiet()
         assertTrue(rig.pending.rows.value.isEmpty())
     }
@@ -198,7 +208,7 @@ class CaptureEngineTest {
     @Test
     fun accept_createsTaskWithSource() = runTest {
         val rig = Rig(AiResult.Ok(oneItem), "高数二班")
-        rig.engine.onWeChat(suspect)
+        rig.engine.onNotification(suspect)
         rig.flushAfterQuiet()
         rig.engine.accept(rig.pending.rows.value.single().id)
         val task = rig.tasks.rows.value.single()
@@ -211,7 +221,7 @@ class CaptureEngineTest {
     @Test
     fun ignore_createsNoTask() = runTest {
         val rig = Rig(AiResult.Ok(oneItem), "高数二班")
-        rig.engine.onWeChat(suspect)
+        rig.engine.onNotification(suspect)
         rig.flushAfterQuiet()
         rig.engine.ignore(rig.pending.rows.value.single().id)
         assertTrue(rig.tasks.rows.value.isEmpty())

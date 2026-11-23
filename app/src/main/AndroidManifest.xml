@@ -50,7 +50,7 @@
         <service
             android:name=".capture.WeChatListenerService"
             android:exported="true"
-            android:label="督办 · 读取微信通知"
+            android:label="督办 · 读取消息通知"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />

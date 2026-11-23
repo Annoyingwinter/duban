@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.duban.app.ai.AiResult
+import com.duban.app.core.CaptureApps
 import com.duban.app.graph
 import kotlinx.coroutines.launch
 
@@ -50,6 +51,11 @@ fun AiSettingsScreen(onBack: () -> Unit) {
     var keyInput by remember { mutableStateOf("") }
     var testResult by remember { mutableStateOf<String?>(null) }
     var captureOn by remember { mutableStateOf(graph.prefs.wechatCaptureEnabled) }
+    var apps by remember { mutableStateOf(graph.prefs.captureApps) }
+    val toggleApp: (String) -> Unit = { pkg ->
+        apps = if (pkg in apps) apps - pkg else apps + pkg
+        graph.prefs.captureApps = apps
+    }
     val conversations by graph.conversations.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
 
     Scaffold(
@@ -118,7 +124,7 @@ fun AiSettingsScreen(onBack: () -> Unit) {
                 }
             }
 
-            item { SectionLabel("微信通知采集") }
+            item { SectionLabel("通知采集") }
             item {
                 Row(Modifier.fillMaxWidth().paperCard().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -130,6 +136,17 @@ fun AiSettingsScreen(onBack: () -> Unit) {
                         )
                     }
                     Switch(checked = captureOn, onCheckedChange = { captureOn = it; graph.prefs.wechatCaptureEnabled = it })
+                }
+            }
+
+            item { SectionLabel("读哪些应用") }
+            items(CaptureApps.all, key = { "app:" + it.packageName }) { app ->
+                Row(
+                    Modifier.fillMaxWidth().paperCard().clickable { toggleApp(app.packageName) }.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = app.packageName in apps, onCheckedChange = { toggleApp(app.packageName) })
+                    Text(app.label, style = MaterialTheme.typography.bodyLarge)
                 }
             }
 

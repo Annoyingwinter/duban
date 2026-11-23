@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.duban.app.core.TaskSource
 
 class CaptureTest {
     @Test
@@ -34,6 +35,36 @@ class CaptureTest {
         assertNull(WeChatParser.parse(null, "x"))
         assertNull(WeChatParser.parse("群", "  "))
     }
+
+    private val qq = CaptureApps.find("com.tencent.mobileqq")!!
+
+    @Test
+    fun qqGroupWithFullWidthColon() = assertEquals(
+        Incoming("QQ · 高数群", "张三", "明天交作业", TaskSource.QQ),
+        NotificationParser.parse(qq, "高数群", "张三：明天交作业"),
+    )
+
+    @Test
+    fun qqCountSuffixIsStripped() = assertEquals(
+        Incoming("QQ · 高数群", "张三", "明天交作业", TaskSource.QQ),
+        NotificationParser.parse(qq, "高数群 (3条新消息)", "张三: 明天交作业"),
+    )
+
+    @Test
+    fun qqPrivateChatHasNoSender() = assertEquals(
+        Incoming("QQ · 李四", null, "周五前把表发我", TaskSource.QQ),
+        NotificationParser.parse(qq, "李四", "周五前把表发我"),
+    )
+
+    @Test
+    fun appSummaryIsDropped() {
+        assertNull(NotificationParser.parse(qq, "QQ", "有 2 个联系人给你发过来 5 条新消息"))
+        assertNull(WeChatParser.parse("微信", "你收到了 3 条消息"))
+    }
+
+    @Test
+    fun appsAreListedOnce() =
+        assertEquals(CaptureApps.all.size, CaptureApps.all.map { it.packageName }.toSet().size)
 
     @Test
     fun colonInsideBodyIsNotASender() =

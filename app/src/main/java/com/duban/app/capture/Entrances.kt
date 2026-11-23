@@ -12,7 +12,8 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.duban.app.board.Watchdog
-import com.duban.app.core.WeChatParser
+import com.duban.app.core.CaptureApps
+import com.duban.app.core.NotificationParser
 import com.duban.app.graph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -20,7 +21,8 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
 /**
- * Reads WeChat notifications as the system delivers them. It never touches WeChat itself,
+ * Reads chat notifications (WeChat, QQ and the other apps the user ticks) as the system delivers them.
+ * It never touches those apps themselves,
  * and message text is not written to the diagnostic log.
  */
 class WeChatListenerService : NotificationListenerService() {
@@ -37,19 +39,20 @@ class WeChatListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         Watchdog.ensureRunning(this, "收到通知")
-        if (sbn.packageName != WECHAT_PACKAGE || sbn.isOngoing) return
+        // Apps the user has not ticked are not read at all, not even for conversation names.
+        val app = CaptureApps.find(sbn.packageName) ?: return
+        if (sbn.isOngoing || app.packageName !in graph.prefs.captureApps) return
         val notification = sbn.notification
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         val extras = notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString()
-        val message = WeChatParser.parse(title, text) ?: return
-        graph.capture.submitWeChat(message)
+        val message = NotificationParser.parse(app, title, text) ?: return
+        graph.capture.submitChat(message)
     }
 
     private companion object {
         const val TAG = "wx"
-        const val WECHAT_PACKAGE = "com.tencent.mm"
     }
 }
 

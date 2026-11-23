@@ -21,8 +21,8 @@ class CaptureRunner(private val engine: CaptureEngine, private val log: (String)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var flushJob: Job? = null
 
-    fun submitWeChat(msg: Incoming) = launchSafely {
-        engine.onWeChat(msg)
+    fun submitChat(msg: Incoming) = launchSafely {
+        engine.onNotification(msg)
         scheduleFlush()
     }
 

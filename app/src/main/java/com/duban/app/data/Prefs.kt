@@ -21,6 +21,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("wechat_capture_enabled", true)
         set(value) = sp.edit().putBoolean("wechat_capture_enabled", value).apply()
 
+    /** Package names whose notifications are read. WeChat only until the user picks more. */
+    var captureApps: Set<String>
+        get() = sp.getStringSet("capture_apps", null)?.toSet() ?: setOf("com.tencent.mm")
+        set(value) = sp.edit().putStringSet("capture_apps", HashSet(value)).apply()
+
     var onboardingDone: Boolean
         get() = sp.getBoolean("onboarding_done", false)
         set(value) = sp.edit().putBoolean("onboarding_done", value).apply()

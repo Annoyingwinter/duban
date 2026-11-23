@@ -34,7 +34,7 @@ class CaptureEngine(
     private val buffer: MessageBuffer = MessageBuffer(),
 ) {
     /** Only whitelisted, suspect messages go any further; for the rest only the conversation name is noted. */
-    suspend fun onWeChat(msg: Incoming) {
+    suspend fun onNotification(msg: Incoming) {
         conversations.seen(msg.conversation, clock())
         if (!captureEnabled()) return
         if (!conversations.isWhitelisted(msg.conversation)) return
@@ -44,7 +44,7 @@ class CaptureEngine(
 
     suspend fun flushDue() {
         buffer.takeDue(clock().toEpochMilli()).forEach { batch ->
-            extract(batch.conversation, batch.asText(), emptyList(), TaskSource.WECHAT)
+            extract(batch.conversation, batch.asText(), emptyList(), batch.messages.first().source)
         }
     }
 

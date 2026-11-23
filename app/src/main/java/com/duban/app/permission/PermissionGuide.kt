@@ -79,7 +79,7 @@ class PermissionChecker(private val context: Context, private val prefs: Prefs) 
         ),
         PermissionItem(
             PermissionId.NOTIFICATION_ACCESS, "读取通知（通知使用权）",
-            "读微信通知靠它。只处理你在白名单里勾选的会话，不碰微信本身。",
+            "读微信、QQ 等应用的通知靠它。只处理你勾选的应用里、白名单中的会话，不碰这些应用本身。",
             "在列表里找到督办，打开开关。系统可能会多弹一次风险提示，确认即可。",
             NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName),
             selfReported = false,

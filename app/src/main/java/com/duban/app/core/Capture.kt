@@ -20,22 +20,71 @@ object Prefilter {
     }
 }
 
-data class Incoming(val conversation: String, val sender: String?, val text: String)
+data class Incoming(
+    val conversation: String,
+    val sender: String?,
+    val text: String,
+    val source: TaskSource = TaskSource.WECHAT,
+)
 
-/** Reads the title and text of a WeChat notification. */
-object WeChatParser {
+/** An app whose notifications can be read. Tasks found in it are tagged with [source]. */
+data class CaptureApp(
+    val packageName: String,
+    val label: String,
+    val source: TaskSource,
+    val fullWidthColonSender: Boolean,
+)
+
+object CaptureApps {
+    val WECHAT = CaptureApp("com.tencent.mm", "微信", TaskSource.WECHAT, fullWidthColonSender = false)
+
+    val all = listOf(
+        WECHAT,
+        CaptureApp("com.tencent.mobileqq", "QQ", TaskSource.QQ, fullWidthColonSender = true),
+        CaptureApp("com.tencent.tim", "TIM", TaskSource.QQ, fullWidthColonSender = true),
+        CaptureApp("com.tencent.wework", "企业微信", TaskSource.APP, fullWidthColonSender = true),
+        CaptureApp("com.alibaba.android.rimet", "钉钉", TaskSource.APP, fullWidthColonSender = true),
+        CaptureApp("com.ss.android.lark", "飞书", TaskSource.APP, fullWidthColonSender = true),
+        CaptureApp("com.chaoxing.mobile", "学习通", TaskSource.APP, fullWidthColonSender = true),
+    )
+
+    fun find(packageName: String): CaptureApp? = all.firstOrNull { it.packageName == packageName }
+}
+
+/**
+ * Reads the title and text of a chat notification.
+ * WeChat conversations keep their bare name, as the whitelist already stores them that way;
+ * other apps get the app name in front, so the same group name in two apps stays apart.
+ */
+object NotificationParser {
     private val countPrefix = Regex("^\\[\\d+条]\\s*")
+    private val countSuffix = Regex("\\s*[(（]\\d+\\s*条新消息[)）]$")
 
     // WeChat writes group messages as "sender: text" with an ASCII colon and a space.
-    private val senderPrefix = Regex("^([^\\n]{1,30}?): (.+)$", RegexOption.DOT_MATCHES_ALL)
+    private val asciiSender = Regex("^([^\\n]{1,30}?): (.+)$", RegexOption.DOT_MATCHES_ALL)
 
-    fun parse(title: String?, text: String?): Incoming? {
-        val conversation = title?.trim().orEmpty()
+    // QQ and others may use a full-width colon; only a short name without spaces counts as a sender.
+    private val fullWidthSender = Regex("^([^\\s:：]{1,16})[:：]\\s*(.+)$", RegexOption.DOT_MATCHES_ALL)
+
+    fun parse(app: CaptureApp, title: String?, text: String?): Incoming? {
+        val name = title?.trim().orEmpty().replace(countSuffix, "")
         val body = text?.trim().orEmpty().replace(countPrefix, "")
-        if (conversation.isEmpty() || body.isEmpty()) return null
-        val match = senderPrefix.matchEntire(body) ?: return Incoming(conversation, null, body)
-        return Incoming(conversation, match.groupValues[1].trim(), match.groupValues[2].trim())
+        // A notification titled with the app's own name is a summary ("5 条新消息"), not a message.
+        if (name.isEmpty() || body.isEmpty() || name == app.label) return null
+        val conversation = if (app == CaptureApps.WECHAT) name else "${app.label} · $name"
+        val match = asciiSender.matchEntire(body)
+            ?: if (app.fullWidthColonSender) fullWidthSender.matchEntire(body) else null
+        return if (match == null) {
+            Incoming(conversation, null, body, app.source)
+        } else {
+            Incoming(conversation, match.groupValues[1].trim(), match.groupValues[2].trim(), app.source)
+        }
     }
+}
+
+/** WeChat's parser, under the name the rest of the code already uses. */
+object WeChatParser {
+    fun parse(title: String?, text: String?): Incoming? = NotificationParser.parse(CaptureApps.WECHAT, title, text)
 }
 
 data class Batch(val conversation: String, val messages: List<Incoming>) {

@@ -2,7 +2,8 @@ package com.duban.app.core
 
 import java.time.Instant
 
-enum class TaskSource { MANUAL, WECHAT, SHARE, COURSE, EXAM }
+/** Stored by name, so new values can be added anywhere in the list. */
+enum class TaskSource { MANUAL, WECHAT, QQ, APP, SHARE, COURSE, EXAM }
 
 enum class TaskStatus { TODO, DOING, DONE }
 
