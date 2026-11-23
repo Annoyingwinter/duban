@@ -7,10 +7,12 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.duban.app.core.ImportDraft
 import com.duban.app.graph
 import com.duban.app.permission.PermissionGuideScreen
 import java.time.Instant
@@ -23,6 +25,9 @@ private const val PERMISSIONS = "permissions"
 private const val ONBOARDING = "onboarding"
 private const val DIAG = "diag"
 private const val AI = "ai"
+private const val SCHEDULE = "schedule"
+private const val JWGL = "jwgl"
+private const val REVIEW = "review"
 private const val EDIT_PREFIX = "edit:"
 
 /** A handful of screens and a shallow back stack: a string route is enough. */
@@ -35,6 +40,8 @@ fun App() {
     }
     val prefs = context.graph.prefs
     var route by rememberSaveable { mutableStateOf(if (prefs.onboardingDone) HOME else ONBOARDING) }
+    // The draft is short-lived: it only lives between reading a page and confirming it.
+    var draft by remember { mutableStateOf<ImportDraft?>(null) }
     BackHandler(enabled = route != HOME) { route = HOME }
 
     when {
@@ -47,6 +54,18 @@ fun App() {
             onOpenPermissions = { route = PERMISSIONS },
             onOpenDiag = { route = DIAG },
             onOpenAi = { route = AI },
+            onOpenSchedule = { route = SCHEDULE },
+        )
+        route == SCHEDULE -> ScheduleScreen(
+            onBack = { route = SETTINGS },
+            onOpenJwgl = { route = JWGL },
+            onDraft = { draft = it; route = REVIEW },
+        )
+        route == JWGL -> JwglScreen(onBack = { route = SCHEDULE }, onDraft = { draft = it; route = REVIEW })
+        route == REVIEW && draft != null -> ImportReviewScreen(
+            draft = draft!!,
+            onDone = { draft = null; route = SCHEDULE },
+            onCancel = { draft = null; route = SCHEDULE },
         )
         route == AI -> AiSettingsScreen(onBack = { route = SETTINGS })
         route == PERMISSIONS -> PermissionGuideScreen(onboarding = false, onClose = { route = SETTINGS })

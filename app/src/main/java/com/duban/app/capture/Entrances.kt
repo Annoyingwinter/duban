@@ -2,8 +2,6 @@ package com.duban.app.capture
 
 import android.app.Notification
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
@@ -15,10 +13,10 @@ import com.duban.app.board.Watchdog
 import com.duban.app.core.CaptureApps
 import com.duban.app.core.NotificationParser
 import com.duban.app.graph
+import com.duban.app.schedule.readJpeg
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 
 /**
  * Reads chat notifications (WeChat, QQ and the other apps the user ticks) as the system delivers them.
@@ -65,7 +63,7 @@ class ShareActivity : ComponentActivity() {
         val uris = sharedImages()
         lifecycleScope.launch {
             // Read the images before finishing: the permission to open them ends with this activity.
-            val images = withContext(Dispatchers.IO) { uris.take(MAX_IMAGES).mapNotNull(::readJpeg) }
+            val images = withContext(Dispatchers.IO) { uris.take(MAX_IMAGES).mapNotNull { readJpeg(it) } }
             if (text.isNullOrBlank() && images.isEmpty()) {
                 toast("没有可识别的内容")
             } else {
@@ -83,26 +81,9 @@ class ShareActivity : ComponentActivity() {
         else -> emptyList()
     }
 
-    /** Decodes at a reduced size first, so a huge photo never has to fit in memory whole. */
-    private fun readJpeg(uri: Uri): ByteArray? = runCatching {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > MAX_SIDE * 2) sample *= 2
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        val decoded = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) } ?: return null
-        val longSide = maxOf(decoded.width, decoded.height)
-        val bitmap = if (longSide <= MAX_SIDE) decoded else {
-            val scale = MAX_SIDE.toFloat() / longSide
-            Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt(), (decoded.height * scale).toInt(), true)
-        }
-        ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
-    }.getOrNull()
-
     private fun toast(message: String) = Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
 
     private companion object {
         const val MAX_IMAGES = 4
-        const val MAX_SIDE = 1600
     }
 }

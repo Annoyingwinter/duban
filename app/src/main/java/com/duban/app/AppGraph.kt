@@ -17,6 +17,7 @@ import com.duban.app.data.PendingStore
 import com.duban.app.data.RoomConversationStore
 import com.duban.app.data.RoomPendingStore
 import com.duban.app.data.SecretStore
+import com.duban.app.schedule.ScheduleImporter
 import com.duban.app.data.Prefs
 import com.duban.app.data.TaskRepository
 import com.duban.app.data.TaskStore
@@ -41,6 +42,7 @@ class AppGraph(app: Application) {
     val scheduleSnapshots by lazy { scheduleSnapshots(schedule, semester) }
 
     val ai by lazy { DeepSeekClient { secrets.apiKey } }
+    val scheduleImporter by lazy { ScheduleImporter(ai) }
     val capture: CaptureRunner by lazy {
         val log: (String) -> Unit = { diag.log("cap", it) }
         val engine = CaptureEngine(ai, pending, conversations, tasks, captureEnabled = { prefs.wechatCaptureEnabled }, log = log)

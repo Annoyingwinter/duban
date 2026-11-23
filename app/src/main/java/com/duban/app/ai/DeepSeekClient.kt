@@ -42,7 +42,7 @@ class DeepSeekClient(private val key: () -> String?) : AiChat {
             val body = JSONObject()
                 .put("model", MODEL)
                 .put("stream", false)
-                .put("max_tokens", 1024)
+                .put("max_tokens", 4096)
                 .put("messages", JSONArray()
                     .put(JSONObject().put("role", "system").put("content", system))
                     .put(JSONObject().put("role", "user").put("content", userContent)))
@@ -53,7 +53,7 @@ class DeepSeekClient(private val key: () -> String?) : AiChat {
                 connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 15_000
-                    readTimeout = 60_000
+                    readTimeout = 120_000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("Authorization", "Bearer $apiKey")
