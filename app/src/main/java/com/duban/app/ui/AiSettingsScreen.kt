@@ -20,6 +20,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -64,6 +68,8 @@ fun AiSettingsScreen(onBack: () -> Unit) {
     var apps by remember { mutableStateOf(graph.prefs.captureApps) }
     var searchQuery by remember { mutableStateOf("") }
     var confirmClearPending by remember { mutableStateOf(false) }
+    var confirmClearConversations by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
     var confirmClearKey by remember { mutableStateOf(false) }
 
     val toggleApp: (String) -> Unit = { pkg ->
@@ -79,6 +85,7 @@ fun AiSettingsScreen(onBack: () -> Unit) {
     val nonWhitelistedCount = conversations.size - whitelistedCount
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text("AI 与消息采集") },
@@ -227,7 +234,7 @@ fun AiSettingsScreen(onBack: () -> Unit) {
                                 color = palette.inkSoft,
                                 fontSize = 12.sp,
                                 modifier = Modifier
-                                    .clickable { scope.launch { graph.conversations.clearNonWhitelisted() } }
+                                    .clickable { confirmClearConversations = true }
                                     .padding(horizontal = 4.dp, vertical = 2.dp),
                             )
                         }
@@ -303,6 +310,35 @@ fun AiSettingsScreen(onBack: () -> Unit) {
                 }) { Text("清空", color = palette.warn) }
             },
             dismissButton = { TextButton(onClick = { confirmClearPending = false }) { Text("取消") } },
+        )
+    }
+
+    if (confirmClearConversations) {
+        AlertDialog(
+            onDismissRequest = { confirmClearConversations = false },
+            title = { Text("清除 $nonWhitelistedCount 个未勾选的会话？") },
+            text = {
+                Text(
+                    "已勾选的 $whitelistedCount 个会话不受影响。被清除的会话以后再来通知时，会重新出现在列表里。" +
+                        if (whitelistedCount == 0) "\n\n你现在一个都没勾选，这会清空整个列表。" else "",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearConversations = false
+                    scope.launch {
+                        val removed = graph.conversations.clearNonWhitelisted()
+                        if (removed.isEmpty()) return@launch
+                        val result = snackbar.showSnackbar(
+                            message = "已清除 ${removed.size} 个会话",
+                            actionLabel = "撤销",
+                            duration = SnackbarDuration.Long,
+                        )
+                        if (result == SnackbarResult.ActionPerformed) graph.conversations.restore(removed)
+                    }
+                }) { Text("清除", color = palette.warn) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClearConversations = false }) { Text("取消") } },
         )
     }
 

@@ -61,7 +61,11 @@ class CaptureEngineTest {
         override suspend fun seen(name: String, at: Instant) { seen += name }
         override suspend fun setWhitelisted(name: String, value: Boolean) { if (value) white += name else white -= name }
         override suspend fun isWhitelisted(name: String) = name in white
-        override suspend fun clearNonWhitelisted() { seen.retainAll(white) }
+        override suspend fun clearNonWhitelisted(): List<Conversation> {
+            seen.retainAll(white)
+            return emptyList()
+        }
+        override suspend fun restore(items: List<Conversation>) = Unit
     }
 
     private class MemTasks : TaskStore {

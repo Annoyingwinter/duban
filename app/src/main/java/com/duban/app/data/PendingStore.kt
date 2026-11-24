@@ -40,5 +40,7 @@ interface ConversationStore {
     suspend fun seen(name: String, at: Instant)
     suspend fun setWhitelisted(name: String, value: Boolean)
     suspend fun isWhitelisted(name: String): Boolean
-    suspend fun clearNonWhitelisted()
+    /** Removes the unticked conversations and returns them, so the removal can be undone. */
+    suspend fun clearNonWhitelisted(): List<Conversation>
+    suspend fun restore(items: List<Conversation>)
 }

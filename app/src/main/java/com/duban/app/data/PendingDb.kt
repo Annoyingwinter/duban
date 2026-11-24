@@ -3,6 +3,7 @@ package com.duban.app.data
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Transaction
@@ -102,8 +103,22 @@ interface ConversationDao {
     @Query("SELECT whitelisted FROM conversations WHERE name = :name")
     suspend fun isWhitelisted(name: String): Boolean?
 
+    @Query("SELECT * FROM conversations WHERE whitelisted = 0")
+    suspend fun nonWhitelisted(): List<ConversationEntity>
+
     @Query("DELETE FROM conversations WHERE whitelisted = 0")
-    suspend fun clearNonWhitelisted()
+    suspend fun deleteNonWhitelisted()
+
+    @Transaction
+    suspend fun clearNonWhitelisted(): List<ConversationEntity> {
+        val removed = nonWhitelisted()
+        deleteNonWhitelisted()
+        return removed
+    }
+
+    // IGNORE: a conversation that came back with a new notification meanwhile keeps its fresh row.
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(rows: List<ConversationEntity>)
 }
 
 private fun PendingEntity.toDomain() = PendingItem(
@@ -161,5 +176,9 @@ class RoomConversationStore(private val dao: ConversationDao) : ConversationStor
 
     override suspend fun isWhitelisted(name: String): Boolean = dao.isWhitelisted(name) == true
 
-    override suspend fun clearNonWhitelisted() = dao.clearNonWhitelisted()
+    override suspend fun clearNonWhitelisted(): List<Conversation> =
+        dao.clearNonWhitelisted().map { Conversation(it.name, Instant.ofEpochMilli(it.lastSeenAt), it.whitelisted) }
+
+    override suspend fun restore(items: List<Conversation>) =
+        dao.insertAll(items.map { ConversationEntity(it.name, it.lastSeenAt.toEpochMilli(), it.whitelisted) })
 }
