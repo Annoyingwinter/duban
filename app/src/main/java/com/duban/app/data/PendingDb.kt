@@ -9,6 +9,7 @@ import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.duban.app.core.TaskSource
+import com.duban.app.core.TaskTitle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.Instant
@@ -71,6 +72,9 @@ interface PendingDao {
     @Query("DELETE FROM pending_items WHERE state != 'PENDING' AND resolvedAt < :cutoff")
     suspend fun purgeResolvedBefore(cutoff: Long)
 
+    @Query("UPDATE pending_items SET originalText = '' WHERE originalText != '' AND createdAt < :cutoff")
+    suspend fun scrubOriginalTextBefore(cutoff: Long)
+
     @Query("DELETE FROM pending_items")
     suspend fun clearAll()
 }
@@ -97,6 +101,9 @@ interface ConversationDao {
 
     @Query("SELECT whitelisted FROM conversations WHERE name = :name")
     suspend fun isWhitelisted(name: String): Boolean?
+
+    @Query("DELETE FROM conversations WHERE whitelisted = 0")
+    suspend fun clearNonWhitelisted()
 }
 
 private fun PendingEntity.toDomain() = PendingItem(
@@ -127,11 +134,18 @@ class RoomPendingStore(private val dao: PendingDao, private val clock: () -> Ins
         },
     )
 
-    override suspend fun edit(id: Long, title: String, dueAt: Instant?) = dao.edit(id, title, dueAt?.toEpochMilli())
+    override suspend fun edit(id: Long, title: String, dueAt: Instant?) {
+        val clean = TaskTitle.normalize(title) ?: return
+        dao.edit(id, clean, dueAt?.toEpochMilli())
+    }
 
     override suspend fun resolve(id: Long, state: PendingState) = dao.resolve(id, state.name, clock().toEpochMilli())
 
-    override suspend fun purgeResolvedBefore(cutoff: Instant) = dao.purgeResolvedBefore(cutoff.toEpochMilli())
+    override suspend fun purgeResolvedBefore(cutoff: Instant) {
+        val millis = cutoff.toEpochMilli()
+        dao.purgeResolvedBefore(millis)
+        dao.scrubOriginalTextBefore(millis)
+    }
 
     override suspend fun clearAll() = dao.clearAll()
 }
@@ -146,4 +160,6 @@ class RoomConversationStore(private val dao: ConversationDao) : ConversationStor
     override suspend fun setWhitelisted(name: String, value: Boolean) = dao.setWhitelisted(name, value)
 
     override suspend fun isWhitelisted(name: String): Boolean = dao.isWhitelisted(name) == true
+
+    override suspend fun clearNonWhitelisted() = dao.clearNonWhitelisted()
 }

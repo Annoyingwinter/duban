@@ -18,8 +18,9 @@ data class ScheduleSnapshot(val courses: List<Course>, val exams: List<Exam>, va
         examItem = ScheduleBoard.nearestExam(exams, now, zone),
     )
 
+    /** Looks 45 days ahead so bi-weekly courses, holiday breaks, and pre-semester setup still arm reminders. */
     fun nextReminder(after: Instant, zone: ZoneId): Reminder? =
-        ScheduleBoard.nextReminder(occurrences(after, zone), exams, after, zone)
+        ScheduleBoard.nextReminder(occurrences(after, zone, days = 45), exams, after, zone)
 
     companion object {
         val EMPTY = ScheduleSnapshot(emptyList(), emptyList(), null)

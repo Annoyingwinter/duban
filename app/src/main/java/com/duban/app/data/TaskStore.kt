@@ -20,10 +20,11 @@ interface TaskStore {
     ): Long?
 
     suspend fun update(task: Task)
-    suspend fun start(id: Long)
     suspend fun complete(id: Long)
     suspend fun reopen(id: Long)
+    suspend fun reorder(orderedIds: List<Long>)
     suspend fun delete(id: Long)
+    suspend fun clearCompleted()
 }
 
 class TaskRepository(
@@ -41,6 +42,12 @@ class TaskRepository(
         source: TaskSource,
     ): Long? {
         val clean = TaskTitle.normalize(title) ?: return null
+        val minOrder = dao.minOpenSortOrder()
+        val nextOrder = when {
+            minOrder == null -> 1000L
+            minOrder - 1000L == 0L -> -1000L
+            else -> minOrder - 1000L
+        }
         val task = Task(
             title = clean,
             note = note.trim(),
@@ -48,22 +55,35 @@ class TaskRepository(
             estimateMinutes = estimateMinutes,
             source = source,
             createdAt = clock(),
+            sortOrder = nextOrder,
         )
         return dao.insert(task.toEntity())
     }
 
     override suspend fun update(task: Task) {
         val existing = dao.get(task.id) ?: return
-        // A blanked-out title keeps the old one instead of leaving a nameless task.
+        // A blanked-out title keeps the old one; concurrent completion or reorder changes are preserved.
         val title = TaskTitle.normalize(task.title) ?: existing.title
-        dao.update(task.copy(title = title, note = task.note.trim()).toEntity())
+        dao.update(
+            existing.copy(
+                title = title,
+                note = task.note.trim(),
+                dueAt = task.dueAt?.toEpochMilli(),
+                estimateMinutes = task.estimateMinutes,
+            ),
+        )
     }
-
-    override suspend fun start(id: Long) = dao.start(id, clock().toEpochMilli())
 
     override suspend fun complete(id: Long) = dao.complete(id, clock().toEpochMilli())
 
     override suspend fun reopen(id: Long) = dao.reopen(id)
 
+    override suspend fun reorder(orderedIds: List<Long>) {
+        if (orderedIds.isEmpty()) return
+        dao.reorder(orderedIds.distinct())
+    }
+
     override suspend fun delete(id: Long) = dao.delete(id)
+
+    override suspend fun clearCompleted() = dao.clearCompleted()
 }

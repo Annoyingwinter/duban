@@ -13,17 +13,19 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
-import com.duban.app.core.BoardComposer
-import com.duban.app.core.StatusTextBuilder
 import com.duban.app.board.LockBoardPolicy.Decision
 import com.duban.app.capture.PendingNotification
-import com.duban.app.schedule.ReminderAlarm
+import com.duban.app.core.BoardComposer
+import com.duban.app.core.StatusTextBuilder
 import com.duban.app.graph
+import com.duban.app.schedule.ReminderAlarm
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
@@ -32,11 +34,17 @@ import java.time.ZoneId
 /** Keeps the status notification alive and brings the board up when the screen goes off. */
 class BoardService : LifecycleService() {
 
-    private val screenReceiver = object : BroadcastReceiver() {
+    private val refreshPulse = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> onScreenChange("息屏", screenOn = false)
                 Intent.ACTION_SCREEN_ON -> onScreenChange("亮屏", screenOn = true)
+                Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
+                    refreshPulse.tryEmit(Unit)
+                    lifecycleScope.launch { runCatching { ReminderAlarm.rearm(this@BoardService) } }
+                }
             }
         }
     }
@@ -50,23 +58,32 @@ class BoardService : LifecycleService() {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }
-        ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, systemReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         keepNotificationCurrent()
         keepPendingCurrent()
         keepRemindersArmed()
     }
 
-    /** Re-arms the next class or exam reminder whenever the timetable or semester settings change. */
+    /** Re-arms the next class or exam reminder whenever the timetable changes or on periodic checks. */
     private fun keepRemindersArmed() {
-        lifecycleScope.launch {
-            graph.scheduleSnapshots.collect { snapshot ->
-                ReminderAlarm.arm(this@BoardService, snapshot.nextReminder(Instant.now(), ZoneId.systemDefault()))
+        val periodic = flow {
+            while (true) {
+                emit(Unit)
+                delay(6 * 60 * 60_000L)
             }
+        }
+        lifecycleScope.launch {
+            combine(graph.scheduleSnapshots, merge(periodic, refreshPulse)) { snapshot, _ -> snapshot }
+                .collect { snapshot ->
+                    ReminderAlarm.arm(this@BoardService, snapshot.nextReminder(Instant.now(), ZoneId.systemDefault()))
+                }
         }
     }
 
-    /** Shows how many captured items wait for an answer, and drops resolved ones after a week. */
+    /** Shows how many captured items wait for an answer, and scrubs/drops old ones after a week. */
     private fun keepPendingCurrent() {
         lifecycleScope.launch {
             graph.pending.observePending().map { it.size }.distinctUntilChanged().collect { count ->
@@ -81,9 +98,8 @@ class BoardService : LifecycleService() {
         }
     }
 
-    /** Mirrors the board into the notification; re-derived every 15 minutes so overdue text does not go stale. */
+    /** Mirrors the board into the notification; re-derived every 15 minutes or on explicit refresh. */
     private fun keepNotificationCurrent() {
-        val zone = ZoneId.systemDefault()
         val ticker = flow {
             while (true) {
                 emit(Unit)
@@ -91,11 +107,17 @@ class BoardService : LifecycleService() {
             }
         }
         lifecycleScope.launch {
-            combine(graph.tasks.observeAll(), graph.pending.observePending(), graph.scheduleSnapshots, ticker) { tasks, pending, schedule, _ ->
+            combine(
+                graph.tasks.observeAll(),
+                graph.pending.observePending(),
+                graph.scheduleSnapshots,
+                merge(ticker, refreshPulse),
+            ) { tasks, pending, schedule, _ ->
+                val zone = ZoneId.systemDefault()
                 val now = Instant.now()
                 val status = StatusTextBuilder.from(schedule.decorate(BoardComposer.compose(tasks, now, zone), now, zone))
                 if (pending.isEmpty()) status else status.copy(text = "${status.text}｜${pending.size} 条待确认")
-            }.distinctUntilChanged().collect { status ->
+            }.collect { status ->
                 val notification = StatusNotification.build(this@BoardService, status.title, status.text, status.lines)
                 runCatching {
                     getSystemService(NotificationManager::class.java).notify(StatusNotification.NOTIFICATION_ID, notification)
@@ -106,13 +128,13 @@ class BoardService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        // A null intent means the system restarted the service; onCreate already did the full setup.
         if (intent == null) graph.diag.log(TAG, "被系统重启")
+        refreshPulse.tryEmit(Unit)
         return START_STICKY
     }
 
     override fun onDestroy() {
-        runCatching { unregisterReceiver(screenReceiver) }
+        runCatching { unregisterReceiver(systemReceiver) }
         running = false
         graph.diag.log(TAG, "服务销毁")
         super.onDestroy()

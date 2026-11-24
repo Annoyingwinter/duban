@@ -32,7 +32,7 @@ interface PendingStore {
     suspend fun clearAll()
 }
 
-/** A WeChat conversation that has produced a notification. Only its name is kept. */
+/** A chat conversation that has produced a notification. Only its name is kept. */
 data class Conversation(val name: String, val lastSeenAt: Instant, val whitelisted: Boolean)
 
 interface ConversationStore {
@@ -40,4 +40,5 @@ interface ConversationStore {
     suspend fun seen(name: String, at: Instant)
     suspend fun setWhitelisted(name: String, value: Boolean)
     suspend fun isWhitelisted(name: String): Boolean
+    suspend fun clearNonWhitelisted()
 }

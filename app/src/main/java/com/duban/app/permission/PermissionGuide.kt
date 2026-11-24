@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,16 +18,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -42,6 +41,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.duban.app.board.BoardService
 import com.duban.app.data.Prefs
 import com.duban.app.graph
+import com.duban.app.ui.LocalPalette
+import com.duban.app.ui.MetaPill
+import com.duban.app.ui.PillTone
+import com.duban.app.ui.StampButton
+import com.duban.app.ui.paperCard
 
 enum class PermissionId { NOTIFICATIONS, OVERLAY, BATTERY, NOTIFICATION_ACCESS, HONOR_STARTUP, LOCK_NOTIF_CONTENT }
 
@@ -60,13 +64,13 @@ class PermissionChecker(private val context: Context, private val prefs: Prefs) 
     fun items(): List<PermissionItem> = listOf(
         PermissionItem(
             PermissionId.NOTIFICATIONS, "通知",
-            "常驻通知和提醒都靠它。",
+            "常驻通知和上课/考试提醒都靠它。",
             "点“去开启”后选择允许。",
             NotificationManagerCompat.from(context).areNotificationsEnabled(), selfReported = false,
         ),
         PermissionItem(
             PermissionId.OVERLAY, "显示在其他应用上层",
-            "没有它，息屏后拉不起锁屏看板。",
+            "没有它，息屏后无法在锁屏上方弹出待办看板。",
             "在打开的页面里找到督办，打开开关。",
             Settings.canDrawOverlays(context), selfReported = false,
         ),
@@ -79,20 +83,20 @@ class PermissionChecker(private val context: Context, private val prefs: Prefs) 
         ),
         PermissionItem(
             PermissionId.NOTIFICATION_ACCESS, "读取通知（通知使用权）",
-            "读微信、QQ 等应用的通知靠它。只处理你勾选的应用里、白名单中的会话，不碰这些应用本身。",
-            "在列表里找到督办，打开开关。系统可能会多弹一次风险提示，确认即可。",
+            "读微信、QQ 等应用的通知靠它。只处理你勾选的应用里、白名单中的会话，不碰应用本身。",
+            "在列表里找到督办，打开开关。系统可能会弹风险提示，确认即可。",
             NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName),
             selfReported = false,
         ),
         PermissionItem(
             PermissionId.HONOR_STARTUP, "荣耀应用启动管理",
-            "这是督办几小时后自己消失的最常见原因：荣耀默认自动管理后台，会把它关掉并且不让它再起来。",
-            "设置 → 应用 → 应用启动管理 → 督办：关闭自动管理，打开允许自启动、允许关联启动、允许后台活动。再到最近任务界面，把督办的卡片往下拉一下上锁，防止一键清理把它关掉。",
+            "这是督办几小时后自己消失的最常见原因：荣耀默认自动管理后台，会把它关掉并且不让它自启。",
+            "设置 → 应用 → 应用启动管理 → 督办：关闭自动管理，打开允许自启动、允许关联启动、允许后台活动。再到最近任务界面把督办卡片下拉上锁。",
             prefs.honorStartupConfirmed, selfReported = true,
         ),
         PermissionItem(
             PermissionId.LOCK_NOTIF_CONTENT, "锁屏显示通知内容",
-            "这样锁屏上的通知能直接看到下一件事，而不是“有一条通知”。",
+            "这样锁屏上的常驻通知能直接看到下一件事，而不是“有一条通知”。",
             "设置 → 通知 → 锁屏通知，选显示所有通知内容。",
             prefs.lockNotifConfirmed, selfReported = true,
         ),
@@ -128,14 +132,15 @@ class PermissionChecker(private val context: Context, private val prefs: Prefs) 
 @Composable
 fun PermissionGuideScreen(onboarding: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
+    val palette = LocalPalette.current
     val checker = remember { PermissionChecker(context, context.graph.prefs) }
     var refresh by remember { mutableIntStateOf(0) }
-    // Coming back from a system settings page is the moment the answers may have changed.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         refresh++
         BoardService.start(context)
     }
     val items = remember(refresh) { checker.items() }
+    val grantedCount = items.count { it.granted }
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) checker.open(PermissionId.NOTIFICATIONS)
         refresh++
@@ -145,8 +150,9 @@ fun PermissionGuideScreen(onboarding: Boolean, onClose: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (onboarding) "先开几项权限" else "权限设置") },
+                title = { Text(if (onboarding) "欢迎使用督办 · 权限向导" else "权限设置（$grantedCount/${items.size}）") },
                 navigationIcon = { if (!onboarding) TextButton(onClick = onClose) { Text("返回") } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
     ) { padding ->
@@ -154,53 +160,73 @@ fun PermissionGuideScreen(onboarding: Boolean, onClose: () -> Unit) {
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (onboarding) Text("锁屏看板要靠下面几项才能一直显示。每项都可以先跳过，之后在设置里补。")
+            if (onboarding) {
+                Text(
+                    "锁屏看板和通知自动采集依赖下面几项系统设置。每一项都可以先跳过，之后随时在“设置 → 权限设置”里补开。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.inkSoft,
+                )
+            }
             items.forEach { item ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(item.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            Text(
-                                when {
-                                    item.granted -> "已开"
-                                    item.selfReported -> "需手动确认"
-                                    else -> "未开"
-                                },
-                                color = if (item.granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                        Text(item.why, style = MaterialTheme.typography.bodyMedium)
-                        Text(item.howTo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            FilledTonalButton(onClick = {
+                Column(
+                    Modifier.fillMaxWidth().paperCard().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(item.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        MetaPill(
+                            text = when {
+                                item.granted -> "已就绪"
+                                item.selfReported -> "需手动确认"
+                                else -> "未开启"
+                            },
+                            tone = when {
+                                item.granted -> PillTone.ACCENT
+                                item.selfReported -> PillTone.NEUTRAL
+                                else -> PillTone.WARN
+                            },
+                        )
+                    }
+                    Text(item.why, style = MaterialTheme.typography.bodyMedium)
+                    Text(item.howTo, style = MaterialTheme.typography.bodySmall, color = palette.inkSoft)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                        StampButton(
+                            text = if (item.granted && !item.selfReported) "查看设置" else "去开启",
+                            onClick = {
                                 if (item.id == PermissionId.NOTIFICATIONS && !item.granted) {
                                     askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 } else {
                                     checker.open(item.id)
                                 }
-                            }) { Text("去开启") }
-                            if (item.selfReported) {
+                            },
+                            strong = !item.granted,
+                        )
+                        if (item.selfReported) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .padding(start = 8.dp)
+                                    .clickable { checker.setConfirmed(item.id, !item.granted); refresh++ },
+                            ) {
                                 Checkbox(
                                     checked = item.granted,
                                     onCheckedChange = { checker.setConfirmed(item.id, it); refresh++ },
-                                    modifier = Modifier.padding(start = 8.dp),
                                 )
-                                Text("我已设置")
+                                Text("我已设置", style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }
                 }
             }
             Text(
-                "不同系统版本的菜单名称可能略有不同。",
+                "不同 MagicOS / Android 版本的系统菜单名称可能略有差异。",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = palette.inkSoft,
             )
             if (onboarding) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(onClick = onClose) { Text("先用着，以后再设") }
-                    Button(onClick = onClose) { Text("完成") }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    StampButton("先跳过，直接用", onClose, strong = false)
+                    StampButton("完成并进入", onClose, filled = true)
                 }
             }
         }

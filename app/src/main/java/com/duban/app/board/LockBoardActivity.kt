@@ -28,8 +28,8 @@ import com.duban.app.core.BoardComposer
 import com.duban.app.core.ScheduleSnapshot
 import com.duban.app.graph
 import com.duban.app.ui.DubanTheme
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -70,7 +70,6 @@ class LockBoardActivity : ComponentActivity() {
                     board = board,
                     pendingCount = pending.size,
                     now = now,
-                    onStart = { id -> lifecycleScope.launch { store.start(id) } },
                     onComplete = { id -> lifecycleScope.launch { store.complete(id) } },
                     onOpenApp = ::openApp,
                     onDismiss = { close("用户划走") },

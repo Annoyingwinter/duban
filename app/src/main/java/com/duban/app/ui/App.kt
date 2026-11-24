@@ -36,10 +36,17 @@ fun App() {
     val context = LocalContext.current
     val graph = context.graph
     val vm: HomeViewModel = viewModel {
-        HomeViewModel(graph.tasks, graph.pending, graph.capture, hasApiKey = { graph.secrets.apiKey != null })
+        HomeViewModel(
+            store = graph.tasks,
+            pendingStore = graph.pending,
+            capture = graph.capture,
+            hasApiKey = { graph.secrets.apiKey != null },
+            scheduleSnapshots = graph.scheduleSnapshots,
+        )
     }
     val prefs = context.graph.prefs
     var route by rememberSaveable { mutableStateOf(if (prefs.onboardingDone) HOME else ONBOARDING) }
+    var scheduleParent by rememberSaveable { mutableStateOf(HOME) }
     // The draft is short-lived: it only lives between reading a page and confirming it.
     var draft by remember { mutableStateOf<ImportDraft?>(null) }
     BackHandler(enabled = route != HOME) { route = HOME }
@@ -54,10 +61,10 @@ fun App() {
             onOpenPermissions = { route = PERMISSIONS },
             onOpenDiag = { route = DIAG },
             onOpenAi = { route = AI },
-            onOpenSchedule = { route = SCHEDULE },
+            onOpenSchedule = { scheduleParent = SETTINGS; route = SCHEDULE },
         )
         route == SCHEDULE -> ScheduleScreen(
-            onBack = { route = SETTINGS },
+            onBack = { route = scheduleParent },
             onOpenJwgl = { route = JWGL },
             onDraft = { draft = it; route = REVIEW },
         )
@@ -70,14 +77,22 @@ fun App() {
         route == AI -> AiSettingsScreen(onBack = { route = SETTINGS })
         route == PERMISSIONS -> PermissionGuideScreen(onboarding = false, onClose = { route = SETTINGS })
         route == DIAG -> DiagScreen(onBack = { route = SETTINGS })
-        route.startsWith(EDIT_PREFIX) -> TaskEditScreen(
-            vm = vm,
-            taskId = route.removePrefix(EDIT_PREFIX).toLong(),
-            onDone = { route = HOME },
-        )
+        route.startsWith(EDIT_PREFIX) -> {
+            val id = route.removePrefix(EDIT_PREFIX).toLongOrNull()
+            if (id == null) {
+                route = HOME
+            } else {
+                TaskEditScreen(
+                    vm = vm,
+                    taskId = id,
+                    onDone = { route = HOME },
+                )
+            }
+        }
         else -> HomeScreen(
             vm = vm,
             onOpenTask = { route = EDIT_PREFIX + it },
+            onOpenSchedule = { scheduleParent = HOME; route = SCHEDULE },
             onOpenSettings = { route = SETTINGS },
         )
     }

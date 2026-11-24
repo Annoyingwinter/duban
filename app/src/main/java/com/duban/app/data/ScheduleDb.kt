@@ -7,6 +7,7 @@ import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.duban.app.core.Course
@@ -77,6 +78,12 @@ interface ScheduleDao {
     @Insert
     suspend fun insertCourses(rows: List<CourseEntity>)
 
+    @Insert
+    suspend fun insertCourse(row: CourseEntity): Long
+
+    @Update
+    suspend fun updateCourse(row: CourseEntity)
+
     @Transaction
     suspend fun replaceCourses(rows: List<CourseEntity>) {
         clearCourses()
@@ -88,6 +95,9 @@ interface ScheduleDao {
 
     @Insert
     suspend fun insertExam(row: ExamEntity)
+
+    @Update
+    suspend fun updateExam(row: ExamEntity)
 
     @Query("DELETE FROM exams WHERE id = :id")
     suspend fun deleteExam(id: Long)
@@ -106,8 +116,12 @@ interface ScheduleStore {
     /** Confirming an imported timetable replaces the whole timetable. */
     suspend fun replaceCourses(courses: List<Course>)
 
+    suspend fun addCourse(course: Course)
+    suspend fun updateCourse(course: Course)
+
     /** Exams are added; the same exam (name and start) is not added twice. */
     suspend fun addExams(exams: List<Exam>)
+    suspend fun updateExam(exam: Exam)
     suspend fun deleteCourse(id: Long)
     suspend fun deleteExam(id: Long)
     suspend fun clearCourses()
@@ -126,22 +140,40 @@ class RoomScheduleStore(private val dao: ScheduleDao) : ScheduleStore {
     }
 
     override suspend fun replaceCourses(courses: List<Course>) = dao.replaceCourses(
-        courses.map { CourseEntity(0, it.name, it.teacher, it.location, it.weekday, it.startPeriod, it.endPeriod, WeekSpec.format(it.weeks)) },
+        courses.map { it.toEntity(id = 0) },
     )
+
+    override suspend fun addCourse(course: Course) {
+        dao.insertCourse(course.toEntity(id = 0))
+    }
+
+    override suspend fun updateCourse(course: Course) {
+        if (course.id > 0) dao.updateCourse(course.toEntity(id = course.id))
+    }
 
     override suspend fun addExams(exams: List<Exam>) {
         exams.forEach {
             val start = it.start.toEpochMilli()
             if (dao.countExam(it.name, start) == 0) {
-                dao.insertExam(ExamEntity(0, it.name, start, it.end?.toEpochMilli(), it.hasTime, it.location, it.seat))
+                dao.insertExam(it.toEntity(id = 0))
             }
         }
+    }
+
+    override suspend fun updateExam(exam: Exam) {
+        if (exam.id > 0) dao.updateExam(exam.toEntity(id = exam.id))
     }
 
     override suspend fun deleteCourse(id: Long) = dao.deleteCourse(id)
     override suspend fun deleteExam(id: Long) = dao.deleteExam(id)
     override suspend fun clearCourses() = dao.clearCourses()
     override suspend fun clearExams() = dao.clearExams()
+
+    private fun Course.toEntity(id: Long) =
+        CourseEntity(id, name, teacher, location, weekday, startPeriod, endPeriod, WeekSpec.format(weeks))
+
+    private fun Exam.toEntity(id: Long) =
+        ExamEntity(id, name, start.toEpochMilli(), end?.toEpochMilli(), hasTime, location, seat)
 }
 
 /** First Monday and period times, kept in preferences and observable so the board updates when they change. */

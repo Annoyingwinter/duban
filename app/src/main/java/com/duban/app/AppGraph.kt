@@ -9,6 +9,7 @@ import com.duban.app.data.ConversationStore
 import com.duban.app.data.DubanDb
 import com.duban.app.data.MIGRATION_1_2
 import com.duban.app.data.MIGRATION_2_3
+import com.duban.app.data.MIGRATION_3_4
 import com.duban.app.data.RoomScheduleStore
 import com.duban.app.data.ScheduleStore
 import com.duban.app.data.SemesterStore
@@ -32,7 +33,9 @@ class AppGraph(app: Application) {
     val secrets = SecretStore(app)
 
     private val db: DubanDb by lazy {
-        Room.databaseBuilder(app, DubanDb::class.java, "duban.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+        Room.databaseBuilder(app, DubanDb::class.java, "duban.db")
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .build()
     }
     val tasks: TaskStore by lazy { TaskRepository(db.taskDao()) }
     val pending: PendingStore by lazy { RoomPendingStore(db.pendingDao()) }

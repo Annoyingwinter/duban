@@ -8,17 +8,17 @@ import org.junit.Test
 
 class TaskMappingTest {
     @Test
-    fun roundTripKeepsAllFields() {
+    fun roundTripKeepsAllFieldsIncludingSortOrder() {
         val task = Task(
             id = 7,
             title = "交实验报告",
             note = "带封面",
             dueAt = at("2026-11-17T23:59"),
             estimateMinutes = 120,
-            startedAt = at("2026-11-17T20:00"),
             completedAt = at("2026-11-17T22:10"),
             source = TaskSource.WECHAT,
             createdAt = at("2026-11-16T09:00"),
+            sortOrder = 3000L,
         )
         assertEquals(task, task.toEntity().toDomain())
     }

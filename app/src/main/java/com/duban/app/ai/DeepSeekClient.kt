@@ -60,7 +60,14 @@ class DeepSeekClient(private val key: () -> String?) : AiChat {
                 }
                 connection.outputStream.use { it.write(body.toString().toByteArray()) }
                 val code = connection.responseCode
-                if (code !in 200..299) return@withContext AiResult.Failed(describe(code))
+                if (code !in 200..299) {
+                    val detail = runCatching {
+                        connection.errorStream?.bufferedReader()?.use { it.readText() }
+                            ?.let { JSONObject(it).optJSONObject("error")?.optString("message") }
+                            ?.trim()?.take(80)
+                    }.getOrNull()
+                    return@withContext AiResult.Failed(describe(code, detail))
+                }
                 val reply = connection.inputStream.bufferedReader().use { it.readText() }
                 val content = JSONObject(reply).getJSONArray("choices").getJSONObject(0)
                     .getJSONObject("message").optString("content")
@@ -73,11 +80,14 @@ class DeepSeekClient(private val key: () -> String?) : AiChat {
             }
         }
 
-    private fun describe(code: Int): String = when (code) {
-        401 -> "HTTP 401：API key 不对"
-        402 -> "HTTP 402：账户余额不足"
-        429 -> "HTTP 429：请求太频繁"
-        else -> "HTTP $code"
+    private fun describe(code: Int, detail: String? = null): String {
+        val base = when (code) {
+            401 -> "HTTP 401：API key 不对"
+            402 -> "HTTP 402：账户余额不足"
+            429 -> "HTTP 429：请求太频繁"
+            else -> "HTTP $code"
+        }
+        return if (!detail.isNullOrBlank() && code !in listOf(401, 402, 429)) "$base（$detail）" else base
     }
 
     companion object {

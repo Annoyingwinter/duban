@@ -13,20 +13,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.duban.app.core.BoardItem
 import com.duban.app.core.BoardState
-import com.duban.app.core.TaskStatus
 import com.duban.app.ui.LocalPalette
 import com.duban.app.ui.LocalStyle
+import com.duban.app.ui.SealCheckbox
 import com.duban.app.ui.SectionLabel
 import com.duban.app.ui.StampButton
 import com.duban.app.ui.paperCard
@@ -34,42 +38,49 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val Scrim = Color(0x66000000)
+private val Scrim = Color(0x70000000)
 private val OnWallpaper = Color(0xFFFBF7EE)
 private val OnWallpaperSoft = Color(0xFFE2D8C4)
 
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val dateFormat = DateTimeFormatter.ofPattern("EEEE · M月d日", Locale.CHINA)
 
-/** The board as paper cards laid over the wallpaper: one next thing first, then today. */
+/** The board as paper cards laid over the wallpaper: #1 todo first, then today's list. */
 @Composable
 fun LockBoardScreen(
     board: BoardState,
     pendingCount: Int,
     now: LocalDateTime,
-    onStart: (Long) -> Unit,
     onComplete: (Long) -> Unit,
     onOpenApp: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val palette = LocalPalette.current
     val font = LocalStyle.current.font
+    val haptics = LocalHapticFeedback.current
 
     Box(Modifier.fillMaxSize().background(Scrim).swipeUpToDismiss(onDismiss)) {
         Column(
-            Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 22.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 22.dp, vertical = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(Modifier.padding(horizontal = 6.dp)) {
-                Text(now.format(clockFormat), color = OnWallpaper, fontSize = 60.sp, fontFamily = font)
+            Column(Modifier.padding(horizontal = 4.dp)) {
+                Text(now.format(clockFormat), color = OnWallpaper, fontSize = 58.sp, fontFamily = font)
                 Text(now.format(dateFormat), color = OnWallpaperSoft, fontSize = 15.sp, fontFamily = font)
             }
 
             board.classItem?.let { cls ->
                 PaperCard {
                     SectionLabel(if (cls.detail.startsWith("上课中")) "正在上课" else "下一节课")
-                    Text(cls.title, color = palette.ink, fontSize = 22.sp, fontFamily = font, fontWeight = FontWeight.SemiBold,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        cls.title,
+                        color = palette.ink,
+                        fontSize = 21.sp,
+                        fontFamily = font,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(cls.detail, color = if (cls.urgent) palette.seal else palette.inkSoft, fontSize = 14.sp, fontFamily = font)
                 }
             }
@@ -84,20 +95,27 @@ fun LockBoardScreen(
                     Text(
                         next.title,
                         color = palette.ink,
-                        fontSize = 26.sp,
-                        lineHeight = 34.sp,
+                        fontSize = 25.sp,
+                        lineHeight = 33.sp,
                         fontFamily = font,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(detailLine(next), color = if (next.overdue) palette.warn else palette.inkSoft, fontSize = 14.sp, fontFamily = font)
+                    Text(
+                        detailLine(next),
+                        color = if (next.overdue) palette.warn else palette.inkSoft,
+                        fontSize = 14.sp,
+                        fontFamily = font,
+                    )
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (next != null) {
-                        val doing = next.status == TaskStatus.DOING
-                        StampButton(if (doing) "完成" else "开始", { if (doing) onComplete(next.taskId) else onStart(next.taskId) })
+                        StampButton("完成", {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onComplete(next.taskId)
+                        }, filled = true)
                     }
                     StampButton("打开督办", onOpenApp, strong = false)
                 }
@@ -105,50 +123,65 @@ fun LockBoardScreen(
 
             if (board.today.isNotEmpty()) {
                 PaperCard {
-                    SectionLabel("今天")
-                    board.today.forEach { item -> TodayRow(item, onComplete) }
+                    SectionLabel("待完成")
+                    board.today.forEach { item ->
+                        TodayRow(item) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onComplete(item.taskId)
+                        }
+                    }
                     if (board.moreTodayCount > 0) {
                         Text("还有 ${board.moreTodayCount} 件", color = palette.inkSoft, fontSize = 13.sp, fontFamily = font)
                     }
                 }
             }
 
-            board.examItem?.let { exam ->
-                Text(
-                    "${exam.title} · ${exam.detail}",
-                    color = if (exam.urgent) palette.warn else OnWallpaper,
-                    fontSize = 15.sp,
-                    fontFamily = font,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 6.dp),
-                )
-            }
-
-            if (board.laterCount > 0) {
-                Text(
-                    "之后还有 ${board.laterCount} 件",
-                    color = OnWallpaperSoft,
-                    fontSize = 14.sp,
-                    fontFamily = font,
-                    modifier = Modifier.padding(horizontal = 6.dp),
-                )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                board.examItem?.let { exam ->
+                    Text(
+                        "${exam.title} · ${exam.detail}",
+                        color = if (exam.urgent) palette.warn else OnWallpaper,
+                        fontSize = 14.sp,
+                        fontFamily = font,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                if (board.laterCount > 0) {
+                    Text(
+                        "之后 ${board.laterCount} 件",
+                        color = OnWallpaperSoft,
+                        fontSize = 13.sp,
+                        fontFamily = font,
+                    )
+                }
             }
 
             if (pendingCount > 0) {
-                Text(
-                    "$pendingCount 条待确认 · 打开督办处理",
-                    color = OnWallpaper,
-                    fontSize = 14.sp,
-                    fontFamily = font,
-                    modifier = Modifier.padding(horizontal = 6.dp),
-                )
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0x33FBF7EE))
+                        .clickable(onClick = onOpenApp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        "$pendingCount 条待确认 · 点此打开督办处理",
+                        color = OnWallpaper,
+                        fontSize = 13.sp,
+                        fontFamily = font,
+                    )
+                }
             }
 
             Spacer(Modifier.weight(1f))
             Text(
                 "上滑回到系统锁屏",
                 color = OnWallpaperSoft,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 fontFamily = font,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
@@ -166,13 +199,17 @@ private fun PaperCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun TodayRow(item: BoardItem, onComplete: (Long) -> Unit) {
+private fun TodayRow(item: BoardItem, onComplete: () -> Unit) {
     val palette = LocalPalette.current
     val font = LocalStyle.current.font
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("○", color = palette.rule, fontSize = 16.sp, modifier = Modifier.padding(end = 10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(item.title, color = palette.ink, fontSize = 17.sp, fontFamily = font, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        SealCheckbox(
+            checked = false,
+            overdue = item.overdue,
+            onToggle = onComplete,
+        )
+        Column(Modifier.weight(1f).padding(start = 6.dp)) {
+            Text(item.title, color = palette.ink, fontSize = 16.sp, fontFamily = font, maxLines = 1, overflow = TextOverflow.Ellipsis)
             item.dueText?.let {
                 Text(it, color = if (item.overdue) palette.warn else palette.inkSoft, fontSize = 12.sp, fontFamily = font)
             }
@@ -180,15 +217,16 @@ private fun TodayRow(item: BoardItem, onComplete: (Long) -> Unit) {
         Text(
             "完成",
             color = palette.seal,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             fontFamily = font,
-            modifier = Modifier.clickable { onComplete(item.taskId) }.padding(horizontal = 10.dp, vertical = 10.dp),
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .clickable(onClick = onComplete)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
         )
     }
 }
 
-private fun detailLine(item: BoardItem): String = listOfNotNull(
-    item.dueText,
-    item.estimateText,
-    if (item.status == TaskStatus.DOING) "进行中" else "未开始",
-).joinToString(" · ")
+private fun detailLine(item: BoardItem): String =
+    listOfNotNull(item.dueText, item.estimateText).joinToString(" · ").ifEmpty { "待完成" }

@@ -23,23 +23,23 @@ data class BoardState(
     val examItem: ScheduleItem? = null,
 )
 
-/** Turns the open tasks into what the lock screen shows: one next thing first, then today. */
+/**
+ * Turns open tasks into what the lock screen shows:
+ * the #1 item from the user's custom order (or earliest deadline by default) first,
+ * followed by today's / undated tasks in the same order.
+ */
 object BoardComposer {
     const val MAX_TODAY = 4
 
     fun compose(tasks: List<Task>, now: Instant, zone: ZoneId): BoardState {
-        val open = tasks.filter { it.completedAt == null }
+        val open = tasks.filter { !it.isDone }.sortedWith(TaskOrder.openComparator)
         if (open.isEmpty()) return BoardState(null, emptyList(), 0, 0)
 
-        val next = open.filter { it.startedAt != null }.maxByOrNull { it.startedAt!! }
-            ?: open.filter { it.dueAt != null }.minByOrNull { it.dueAt!! }
-            ?: open.minBy { it.createdAt }
-        val rest = open.filter { it !== next }
+        val next = open.first()
+        val rest = open.drop(1)
 
         val startOfTomorrow = now.atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant()
-        val dueByToday = rest.filter { it.dueAt != null && it.dueAt < startOfTomorrow }.sortedBy { it.dueAt }
-        val undated = rest.filter { it.dueAt == null }.sortedBy { it.createdAt }
-        val today = dueByToday + undated
+        val today = rest.filter { it.dueAt == null || it.dueAt < startOfTomorrow }
 
         return BoardState(
             next = next.toItem(now, zone),
@@ -67,12 +67,17 @@ object StatusTextBuilder {
         val classLine = board.classItem?.let { "· 课：${it.title} · ${it.detail}" }
         val examLine = board.examItem?.let { "· ${it.title} · ${it.detail}" }
         val next = board.next ?: return StatusText("现在没有待办", "想到什么就记一句", listOfNotNull(classLine, examLine))
-        val label = if (next.status == TaskStatus.DOING) "进行中" else "未开始"
-        val head = listOfNotNull(next.dueText, next.estimateText, label).joinToString(" · ")
+        val detail = listOfNotNull(next.dueText, next.estimateText).joinToString(" · ")
         val remaining = board.today.size + board.moreTodayCount
+        val summary = when {
+            detail.isNotEmpty() && remaining > 0 -> "$detail｜还有 $remaining 件待完成"
+            detail.isNotEmpty() -> detail
+            remaining > 0 -> "待完成｜还有 $remaining 件"
+            else -> "待完成"
+        }
         return StatusText(
             title = "下一件：${next.title}",
-            text = if (remaining > 0) "$head｜今天还有 $remaining 件" else head,
+            text = summary,
             lines = listOfNotNull(classLine) +
                 board.today.map { item -> "· ${item.title}" + (item.dueText?.let { " · $it" } ?: "") } +
                 listOfNotNull(examLine),

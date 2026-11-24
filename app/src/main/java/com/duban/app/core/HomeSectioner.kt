@@ -4,33 +4,34 @@ import java.time.Instant
 import java.time.ZoneId
 
 data class HomeSections(
-    val doing: List<Task>,
-    val today: List<Task>,
-    val later: List<Task>,
-    val undated: List<Task>,
+    val todo: List<Task>,
     val done: List<Task>,
+    val todayCount: Int = 0,
+    val overdueCount: Int = 0,
+    val totalDoneCount: Int = done.size,
 ) {
     val isEmpty: Boolean
-        get() = doing.isEmpty() && today.isEmpty() && later.isEmpty() && undated.isEmpty() && done.isEmpty()
+        get() = todo.isEmpty() && done.isEmpty()
 
     companion object {
-        val EMPTY = HomeSections(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+        val EMPTY = HomeSections(emptyList(), emptyList())
     }
 }
 
-/** Groups tasks for the home list. Every task lands in exactly one section. */
+/** Splits tasks into custom-ordered open items and recently completed items. */
 object HomeSectioner {
     const val MAX_DONE = 50
 
     fun section(tasks: List<Task>, now: Instant, zone: ZoneId): HomeSections {
         val startOfTomorrow = now.atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant()
-        val todo = tasks.filter { it.status == TaskStatus.TODO }
+        val open = tasks.filter { !it.isDone }.sortedWith(TaskOrder.openComparator)
+        val allDone = tasks.filter { it.isDone }.sortedByDescending { it.completedAt }
         return HomeSections(
-            doing = tasks.filter { it.status == TaskStatus.DOING }.sortedByDescending { it.startedAt },
-            today = todo.filter { it.dueAt != null && it.dueAt < startOfTomorrow }.sortedBy { it.dueAt },
-            later = todo.filter { it.dueAt != null && it.dueAt >= startOfTomorrow }.sortedBy { it.dueAt },
-            undated = todo.filter { it.dueAt == null }.sortedByDescending { it.createdAt },
-            done = tasks.filter { it.status == TaskStatus.DONE }.sortedByDescending { it.completedAt }.take(MAX_DONE),
+            todo = open,
+            done = allDone.take(MAX_DONE),
+            todayCount = open.count { it.dueAt != null && it.dueAt < startOfTomorrow },
+            overdueCount = open.count { it.dueAt != null && !it.dueAt.isAfter(now) },
+            totalDoneCount = allDone.size,
         )
     }
 }

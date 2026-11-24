@@ -14,12 +14,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 /** Runs the engine off the main thread and wakes it up when a batch falls due. */
 class CaptureRunner(private val engine: CaptureEngine, private val log: (String) -> Unit) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var flushJob: Job? = null
+
+    private val _refiningIds = MutableStateFlow<Set<Long>>(emptySet())
+    val refiningIds: StateFlow<Set<Long>> = _refiningIds
 
     fun submitChat(msg: Incoming) = launchSafely {
         engine.onNotification(msg)
@@ -28,11 +35,27 @@ class CaptureRunner(private val engine: CaptureEngine, private val log: (String)
 
     fun submitShare(text: String?, images: List<ByteArray>) = launchSafely { engine.onShare(text, images) }
 
-    fun refine(taskId: Long, raw: String) = launchSafely { engine.refineQuickAdd(taskId, raw) }
+    fun refine(taskId: Long, raw: String) {
+        _refiningIds.update { it + taskId }
+        scope.launch {
+            try {
+                runCatching { engine.refineQuickAdd(taskId, raw) }
+                    .onFailure { log("AI 补全出错: ${it.javaClass.simpleName}") }
+            } finally {
+                _refiningIds.update { it - taskId }
+            }
+        }
+    }
 
     fun accept(id: Long) = launchSafely { engine.accept(id) }
 
+    fun acceptEdited(id: Long, title: String, dueAt: Instant?) = launchSafely { engine.acceptEdited(id, title, dueAt) }
+
+    fun acceptAll(ids: List<Long>) = launchSafely { ids.forEach { engine.accept(it) } }
+
     fun ignore(id: Long) = launchSafely { engine.ignore(id) }
+
+    fun ignoreAll(ids: List<Long>) = launchSafely { ids.forEach { engine.ignore(it) } }
 
     @Synchronized
     private fun scheduleFlush() {

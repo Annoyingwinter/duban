@@ -1,5 +1,6 @@
 package com.duban.app.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -20,12 +21,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -77,7 +85,7 @@ val PaperStyle = DubanStyle(
         seal = Color(0xFFE0624F),
         warn = Color(0xFFFF8A75),
     ),
-    corner = 6.dp,
+    corner = 8.dp,
     dashedRules = true,
 )
 
@@ -127,11 +135,11 @@ private fun typography(font: FontFamily): Typography {
         headlineSmall = t.headlineSmall.copy(fontFamily = font),
         titleLarge = t.titleLarge.copy(fontFamily = font, fontWeight = FontWeight.SemiBold),
         titleMedium = t.titleMedium.copy(fontFamily = font, fontWeight = FontWeight.SemiBold),
-        titleSmall = t.titleSmall.copy(fontFamily = font),
-        bodyLarge = t.bodyLarge.copy(fontFamily = font),
-        bodyMedium = t.bodyMedium.copy(fontFamily = font),
-        bodySmall = t.bodySmall.copy(fontFamily = font),
-        labelLarge = t.labelLarge.copy(fontFamily = font),
+        titleSmall = t.titleSmall.copy(fontFamily = font, fontWeight = FontWeight.SemiBold),
+        bodyLarge = t.bodyLarge.copy(fontFamily = font, lineHeight = 22.sp),
+        bodyMedium = t.bodyMedium.copy(fontFamily = font, lineHeight = 20.sp),
+        bodySmall = t.bodySmall.copy(fontFamily = font, lineHeight = 17.sp),
+        labelLarge = t.labelLarge.copy(fontFamily = font, fontWeight = FontWeight.Medium),
         labelMedium = t.labelMedium.copy(fontFamily = font),
         labelSmall = t.labelSmall.copy(fontFamily = font),
     )
@@ -162,32 +170,160 @@ fun Modifier.ruledBorder(color: Color, corner: Dp, dashed: Boolean, width: Dp = 
     )
 }
 
-/** A sheet of paper: card fill with a ruled outline. */
+/** A sheet of paper: card fill with a ruled outline. Highlighted when lifted during drag. */
 @Composable
-fun Modifier.paperCard(): Modifier {
+fun Modifier.paperCard(highlighted: Boolean = false): Modifier {
     val style = LocalStyle.current
     val palette = LocalPalette.current
+    val borderColor = if (highlighted) palette.seal else palette.rule
+    val borderWidth = if (highlighted) 1.6.dp else 1.dp
     return this
         .clip(RoundedCornerShape(style.corner))
         .background(palette.card)
-        .ruledBorder(palette.rule, style.corner, style.dashedRules)
+        .ruledBorder(borderColor, style.corner, dashed = style.dashedRules && !highlighted, width = borderWidth)
 }
 
-/** A button that looks stamped on: an outline in seal red, or in ink for the quieter choice. */
+/** A button that looks stamped on: solid seal fill, seal outline, or quiet ink outline. */
 @Composable
-fun StampButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, strong: Boolean = true) {
+fun StampButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    strong: Boolean = true,
+    filled: Boolean = false,
+    enabled: Boolean = true,
+) {
     val palette = LocalPalette.current
-    val color = if (strong) palette.seal else palette.ink
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RoundedCornerShape(5.dp)
+    val bg = if (filled) palette.seal else Color.Transparent
+    val fg = when {
+        filled -> palette.card
+        strong -> palette.seal
+        else -> palette.ink
+    }
+    val border = if (strong || filled) palette.seal else palette.rule
     Box(
         modifier
+            .alpha(if (enabled) 1f else 0.42f)
             .clip(shape)
-            .clickable(onClick = onClick)
-            .ruledBorder(if (strong) color else palette.rule, 4.dp, dashed = false, width = if (strong) 1.5.dp else 1.dp)
+            .background(bg)
+            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(
+                if (filled) Modifier
+                else Modifier.ruledBorder(border, 5.dp, dashed = false, width = if (strong) 1.4.dp else 1.dp)
+            )
             .padding(horizontal = 14.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = color, fontSize = 14.sp, fontFamily = LocalStyle.current.font, fontWeight = FontWeight.SemiBold)
+        Text(
+            text = text,
+            color = fg,
+            fontSize = 14.sp,
+            fontFamily = LocalStyle.current.font,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+/**
+ * Direct one-tap completion check box in the paper-seal style:
+ * open ruled square for pending ("待完成"), solid vermilion seal with checkmark for completed ("已完成").
+ */
+@Composable
+fun SealCheckbox(
+    checked: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    overdue: Boolean = false,
+) {
+    val palette = LocalPalette.current
+    Box(
+        modifier = modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Checkbox, onClick = onToggle),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(21.dp)) {
+            val radius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+            if (checked) {
+                drawRoundRect(color = palette.seal, cornerRadius = radius)
+                val path = Path().apply {
+                    moveTo(size.width * 0.24f, size.height * 0.52f)
+                    lineTo(size.width * 0.43f, size.height * 0.72f)
+                    lineTo(size.width * 0.78f, size.height * 0.30f)
+                }
+                drawPath(
+                    path = path,
+                    color = palette.card,
+                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            } else {
+                val stroke = 1.6.dp.toPx()
+                val inset = stroke / 2f
+                val borderColor = if (overdue) palette.warn else palette.rule
+                if (overdue) {
+                    drawRoundRect(
+                        color = palette.warn.copy(alpha = 0.08f),
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - stroke, size.height - stroke),
+                        cornerRadius = radius,
+                    )
+                }
+                drawRoundRect(
+                    color = borderColor,
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - stroke, size.height - stroke),
+                    cornerRadius = radius,
+                    style = Stroke(width = stroke),
+                )
+            }
+        }
+    }
+}
+
+/** Six-dot tactile grip for drag-and-drop custom ordering. */
+@Composable
+fun DragGrip(active: Boolean, modifier: Modifier = Modifier) {
+    val palette = LocalPalette.current
+    val dotColor = if (active) palette.seal else palette.rule
+    Canvas(modifier.size(width = 18.dp, height = 22.dp)) {
+        val r = 1.7.dp.toPx()
+        val cols = floatArrayOf(size.width * 0.32f, size.width * 0.68f)
+        val rows = floatArrayOf(size.height * 0.24f, size.height * 0.50f, size.height * 0.76f)
+        for (x in cols) {
+            for (y in rows) {
+                drawCircle(color = dotColor, radius = r, center = Offset(x, y))
+            }
+        }
+    }
+}
+
+enum class PillTone { NEUTRAL, ACCENT, WARN }
+
+/** Compact metadata tag for deadlines, estimates, task sources, and #1 priority indicator. */
+@Composable
+fun MetaPill(text: String, tone: PillTone = PillTone.NEUTRAL, modifier: Modifier = Modifier) {
+    val palette = LocalPalette.current
+    val (bg, fg) = when (tone) {
+        PillTone.WARN -> palette.warn.copy(alpha = 0.13f) to palette.warn
+        PillTone.ACCENT -> palette.seal.copy(alpha = 0.12f) to palette.seal
+        PillTone.NEUTRAL -> palette.rule.copy(alpha = 0.18f) to palette.inkSoft
+    }
+    Box(
+        modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(bg)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = text,
+            color = fg,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            fontFamily = LocalStyle.current.font,
+            fontWeight = if (tone == PillTone.NEUTRAL) FontWeight.Normal else FontWeight.SemiBold,
+        )
     }
 }
 
@@ -203,27 +339,35 @@ fun SealMark(char: String = "督", size: Dp = 26.dp) {
     }
 }
 
-/** Section heading: red, letter-spaced, followed by a ruled line. */
+/** Section heading: red, letter-spaced, followed by a ruled line and optional trailing action. */
 @Composable
-fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
     val palette = LocalPalette.current
     val dashed = LocalStyle.current.dashedRules
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text(text, color = palette.seal, fontSize = 13.sp, letterSpacing = 3.sp, fontFamily = LocalStyle.current.font)
+        Text(
+            text,
+            color = palette.seal,
+            fontSize = 13.sp,
+            letterSpacing = 2.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = LocalStyle.current.font,
+        )
         Box(
             Modifier
-                .padding(start = 10.dp)
+                .padding(horizontal = 10.dp)
                 .weight(1f)
                 .drawBehind {
                     val effect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())) else null
                     drawLine(
                         palette.rule,
-                        androidx.compose.ui.geometry.Offset(0f, 0f),
-                        androidx.compose.ui.geometry.Offset(size.width, 0f),
+                        Offset(0f, 0f),
+                        Offset(size.width, 0f),
                         strokeWidth = 1.dp.toPx(),
                         pathEffect = effect,
                     )
                 },
         )
+        trailing?.invoke()
     }
 }

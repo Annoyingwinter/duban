@@ -19,25 +19,20 @@ class BoardComposerTest {
     }
 
     @Test
-    fun doingTaskIsNext() {
+    fun customDraggedTopTaskBecomesNextOnBoard() {
         val board = compose(
-            task(1, due = "2026-11-20T18:00", started = "2026-11-17T13:00"),
-            task(2, due = "2026-11-17T23:59"),
+            task(1, title = "拿快递", order = 1000L),
+            task(2, due = "2026-11-17T18:00", order = 2000L),
+            task(3, due = "2026-11-20T18:00", order = 3000L),
         )
         assertEquals(1L, board.next!!.taskId)
-        assertEquals(TaskStatus.DOING, board.next!!.status)
+        assertEquals(TaskStatus.TODO, board.next!!.status)
         assertEquals(listOf(2L), board.today.map { it.taskId })
-        assertEquals(0, board.laterCount)
+        assertEquals(1, board.laterCount)
     }
 
     @Test
-    fun mostRecentlyStartedDoingWins() {
-        val board = compose(task(1, started = "2026-11-17T10:00"), task(2, started = "2026-11-17T12:00"))
-        assertEquals(2L, board.next!!.taskId)
-    }
-
-    @Test
-    fun earliestDueIsNextWhenNothingDoing() {
+    fun earliestDueIsNextByDefault() {
         val board = compose(task(1, due = "2026-11-18T09:00"), task(2, due = "2026-11-17T18:00"))
         assertEquals(2L, board.next!!.taskId)
         assertEquals(1, board.laterCount)
@@ -54,30 +49,19 @@ class BoardComposerTest {
     }
 
     @Test
-    fun undatedFallsBackToOldestCreated() {
-        val board = compose(task(1, created = "2026-11-12T08:00"), task(2, created = "2026-11-10T08:00"))
-        assertEquals(2L, board.next!!.taskId)
-        assertNull(board.next!!.dueText)
-        assertEquals(listOf(1L), board.today.map { it.taskId })
-    }
-
-    @Test
-    fun todayListIsDatedThenUndated() {
+    fun undatedTasksKeepOrder() {
         val board = compose(
-            task(1, due = "2026-11-17T14:00"),
-            task(2, created = "2026-11-10T08:00"),
-            task(3, due = "2026-11-17T23:59"),
-            task(4, created = "2026-11-12T08:00"),
-            task(5, due = "2026-11-17T18:00"),
+            task(1, created = "2026-11-12T08:00", order = 1000L),
+            task(2, created = "2026-11-10T08:00", order = 2000L),
         )
         assertEquals(1L, board.next!!.taskId)
-        assertEquals(listOf(5L, 3L, 2L, 4L), board.today.map { it.taskId })
-        assertEquals(0, board.moreTodayCount)
+        assertNull(board.next!!.dueText)
+        assertEquals(listOf(2L), board.today.map { it.taskId })
     }
 
     @Test
     fun capsTodayAtFourAndCountsRest() {
-        val tasks = (1L..7L).map { task(it, due = "2026-11-17T1$it:00") }.toTypedArray()
+        val tasks = (1L..7L).map { task(it, due = "2026-11-17T1$it:00", order = it * 1000L) }.toTypedArray()
         val board = compose(*tasks)
         assertEquals(1L, board.next!!.taskId)
         assertEquals(listOf(2L, 3L, 4L, 5L), board.today.map { it.taskId })

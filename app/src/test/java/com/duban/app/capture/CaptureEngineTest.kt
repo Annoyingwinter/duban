@@ -26,7 +26,6 @@ import org.junit.Test
 import java.time.Instant
 
 class CaptureEngineTest {
-    private val now = at("2026-11-17T13:20")
     private val oneItem = """{"items":[{"title":"交实验报告","due":"2026-11-20T18:00","estimate_minutes":120}]}"""
     private val suspect = Incoming("高数二班", "张三", "实验报告周五 18 点前提交")
 
@@ -62,6 +61,7 @@ class CaptureEngineTest {
         override suspend fun seen(name: String, at: Instant) { seen += name }
         override suspend fun setWhitelisted(name: String, value: Boolean) { if (value) white += name else white -= name }
         override suspend fun isWhitelisted(name: String) = name in white
+        override suspend fun clearNonWhitelisted() { seen.retainAll(white) }
     }
 
     private class MemTasks : TaskStore {
@@ -73,10 +73,11 @@ class CaptureEngineTest {
             return id
         }
         override suspend fun update(task: Task) { rows.value = rows.value.map { if (it.id == task.id) task else it } }
-        override suspend fun start(id: Long) = Unit
         override suspend fun complete(id: Long) = Unit
         override suspend fun reopen(id: Long) = Unit
+        override suspend fun reorder(orderedIds: List<Long>) = Unit
         override suspend fun delete(id: Long) = Unit
+        override suspend fun clearCompleted() = Unit
     }
 
     private class Rig(reply: AiResult, vararg whitelisted: String, var enabled: Boolean = true) {
@@ -219,6 +220,19 @@ class CaptureEngineTest {
     }
 
     @Test
+    fun acceptEdited_updatesAndAcceptsAtomically() = runTest {
+        val rig = Rig(AiResult.Ok(oneItem), "高数二班")
+        rig.engine.onNotification(suspect)
+        rig.flushAfterQuiet()
+        val id = rig.pending.rows.value.single().id
+        rig.engine.acceptEdited(id, "交物理实验报告", at("2026-11-21T12:00"))
+        val task = rig.tasks.rows.value.single()
+        assertEquals("交物理实验报告", task.title)
+        assertEquals(at("2026-11-21T12:00"), task.dueAt)
+        assertEquals(PendingState.ACCEPTED, rig.pending.rows.value.single().state)
+    }
+
+    @Test
     fun ignore_createsNoTask() = runTest {
         val rig = Rig(AiResult.Ok(oneItem), "高数二班")
         rig.engine.onNotification(suspect)
@@ -243,10 +257,16 @@ class CaptureEngineTest {
     }
 
     @Test
-    fun refine_keepsDueTheUserPicked() = runTest {
+    fun refine_keepsDueAndManualTitleEdits() = runTest {
         val rig = Rig(AiResult.Ok(oneItem))
         val id = rig.tasks.add("周五前交实验报告", at("2026-11-18T23:59"))
+        // User manually edited title before AI returned:
+        val existing = rig.tasks.rows.value.single()
+        rig.tasks.update(existing.copy(title = "手改：大物实验报告"))
         rig.engine.refineQuickAdd(id, "周五前交实验报告")
-        assertEquals(at("2026-11-18T23:59"), rig.tasks.rows.value.single().dueAt)
+        val after = rig.tasks.rows.value.single()
+        assertEquals("手改：大物实验报告", after.title)
+        assertEquals(at("2026-11-18T23:59"), after.dueAt)
+        assertEquals(120, after.estimateMinutes)
     }
 }

@@ -79,25 +79,36 @@ class CaptureEngine(
     suspend fun accept(id: Long) {
         val item = pending.get(id) ?: return
         if (item.state != PendingState.PENDING) return
-        val note = "来自 ${item.origin}：\n${item.originalText}".take(NOTE_LIMIT)
+        val note = if (item.originalText.isBlank()) {
+            "来自 ${item.origin}"
+        } else {
+            "来自 ${item.origin}：\n${item.originalText}"
+        }.take(NOTE_LIMIT)
         tasks.add(item.title, item.dueAt, item.estimateMinutes, note, item.source)
         pending.resolve(id, PendingState.ACCEPTED)
+    }
+
+    suspend fun acceptEdited(id: Long, title: String, dueAt: Instant?) {
+        pending.edit(id, title, dueAt)
+        accept(id)
     }
 
     suspend fun ignore(id: Long) = pending.resolve(id, PendingState.IGNORED)
 
     /**
      * A task the user typed is stored at once; this fills in what the model can read from the sentence.
-     * It only acts on a single clear item, and never overrides a deadline or estimate the user set.
+     * It only acts on a single clear item, and never overrides a title, deadline or estimate the user manually edited.
      */
     suspend fun refineQuickAdd(taskId: Long, raw: String) {
         val now = clock()
+        val initialTitle = TaskTitle.normalize(raw)
         val result = ai.chat(ExtractionPrompt.system(now, zone), ExtractionPrompt.user(SELF_ORIGIN, raw), emptyList())
         val item = (result as? AiResult.Ok)?.let { ExtractionParser.parse(it.content, zone) }?.singleOrNull() ?: return
         val task = tasks.observeAll().first().firstOrNull { it.id == taskId } ?: return
+        val nextTitle = if (initialTitle == null || task.title == initialTitle) item.title else task.title
         tasks.update(
             task.copy(
-                title = item.title,
+                title = nextTitle,
                 dueAt = task.dueAt ?: item.dueAt,
                 estimateMinutes = task.estimateMinutes ?: item.estimateMinutes,
             ),

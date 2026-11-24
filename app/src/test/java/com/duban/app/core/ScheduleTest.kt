@@ -109,6 +109,16 @@ class ScheduleBoardTest {
         assertEquals(at("2026-12-03T07:30"), last.at)
         assertEquals("1 小时后考大学物理", last.title)
     }
+
+    @Test
+    fun snapshotNextReminderLooksAcrossMultiWeekBreak() {
+        val week16Course = course(weekday = 2, from = 1, to = 2, weeks = setOf(16))
+        val snapshot = ScheduleSnapshot(listOf(week16Course), emptyList(), semester)
+        // 20 days before week 16 Tuesday (2026-12-15 08:00): should still find the reminder!
+        val r = snapshot.nextReminder(at("2026-11-24T10:00"), zone)!!
+        assertEquals(at("2026-12-15T07:45"), r.at)
+        assertEquals("15 分钟后上课：高数", r.title)
+    }
 }
 
 class ScheduleImportTest {

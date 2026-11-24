@@ -14,15 +14,15 @@ fun task(
     title: String = "t$id",
     due: String? = null,
     est: Int? = null,
-    started: String? = null,
     completed: String? = null,
     created: String = "2026-11-10T08:00",
+    order: Long = 0L,
 ) = Task(
     id = id,
     title = title,
     dueAt = due?.let(::at),
     estimateMinutes = est,
-    startedAt = started?.let(::at),
     completedAt = completed?.let(::at),
     createdAt = at(created),
+    sortOrder = order,
 )
