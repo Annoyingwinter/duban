@@ -45,7 +45,10 @@ class WeChatListenerService : NotificationListenerService() {
         val extras = notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString()
-        val message = NotificationParser.parse(app, title, text) ?: return
+        val message = NotificationParser.parse(app, title, text) ?: run {
+            graph.diag.log(TAG, "${app.label} 通知被跳过：内容为空，或是“N 条新消息”这类汇总")
+            return
+        }
         graph.capture.submitChat(message)
     }
 

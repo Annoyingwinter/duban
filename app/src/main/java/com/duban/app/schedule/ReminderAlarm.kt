@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import com.duban.app.MainActivity
 import com.duban.app.R
 import com.duban.app.core.Reminder
+import com.duban.app.diag.brief
 import com.duban.app.graph
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +42,10 @@ object ReminderAlarm {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         alarms.cancel(pending)
-        if (reminder == null) return
+        if (reminder == null) {
+            context.graph.diag.log("remind", "目前没有要排的上课或考试提醒")
+            return
+        }
         val at = reminder.at.toEpochMilli()
         runCatching {
             if (alarms.canScheduleExactAlarms()) {
@@ -49,7 +53,10 @@ object ReminderAlarm {
             } else {
                 alarms.setWindow(AlarmManager.RTC_WAKEUP, at, 5 * 60_000L, pending)
             }
-        }.onFailure { context.graph.diag.log("remind", "排提醒失败: ${it.javaClass.simpleName}") }
+        }.onSuccess {
+            val exact = if (alarms.canScheduleExactAlarms()) "精确" else "非精确（可能晚几分钟）"
+            context.graph.diag.log("remind", "已排下一个提醒：${reminder.title}，${java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm").format(reminder.at.atZone(ZoneId.systemDefault()))}，$exact")
+        }.onFailure { context.graph.diag.log("remind", "排提醒失败：${it.brief()}") }
     }
 
     /** Arms the next reminder after [after], from what is stored now. */

@@ -6,6 +6,14 @@ import android.app.TimePickerDialog
 import android.content.ClipboardManager
 import android.webkit.CookieManager
 import android.webkit.WebView
+import com.duban.app.schedule.runJs
+import com.duban.app.schedule.probeJs
+import com.duban.app.schedule.parseProbe
+import com.duban.app.core.merge
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceError
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -421,6 +429,8 @@ fun JwglScreen(onBack: () -> Unit, onDraft: (ImportDraft) -> Unit) {
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf<String?>(null) }
+    var auto by remember { mutableStateOf(true) }
+    var courseDraft by remember { mutableStateOf<ImportDraft?>(null) }
 
     val webView = remember {
         WebView(context).apply {
@@ -431,12 +441,95 @@ fun JwglScreen(onBack: () -> Unit, onDraft: (ImportDraft) -> Unit) {
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                    if (request?.isForMainFrame == true) {
+                        graph.diag.log("jwgl", "页面加载失败：${error?.description}（错误码 ${error?.errorCode}）${request.url.host}")
+                    }
+                }
+            }
             loadUrl(JWGL_URL)
         }
     }
     DisposableEffect(Unit) { onDispose { webView.destroy() } }
     BackHandler { if (webView.canGoBack()) webView.goBack() else onBack() }
+
+    suspend fun readPage(origin: String): ImportOutcome {
+        val text = webView.runJs(PAGE_DIGEST_JS).orEmpty()
+        if (text.isBlank()) return ImportOutcome.Failed("页面没读到内容")
+        return graph.scheduleImporter.import(origin, text)
+    }
+
+    // After login: find the timetable (clicking menu entries if needed), read it, then do the same for exams.
+    LaunchedEffect(auto) {
+        if (!auto) return@LaunchedEffect
+        val log: (String) -> Unit = { graph.diag.log("jwgl", it) }
+        var stage = "login"
+        var stageStart = System.currentTimeMillis()
+        var clicks = 0
+        busy = "请在上面登录，登录后会自动找课表和考试安排"
+        while (true) {
+            delay(2000)
+            val mode = when (stage) { "login" -> "none"; "exam" -> "exam"; else -> "timetable" }
+            val probe = parseProbe(webView.runJs(probeJs(mode))) ?: continue
+            if (probe.onLoginPage) continue
+            val now = System.currentTimeMillis()
+            if (stage == "login") {
+                stage = "timetable"; stageStart = now; clicks = 0
+                log("已登录教务（${probe.host}），开始自动找课表")
+                busy = "已登录，正在找课表…"
+                continue
+            }
+            val found = if (stage == "exam") probe.hasExams else probe.hasTimetable
+            val what = if (stage == "exam") "考试安排" else "课表"
+            when {
+                found -> {
+                    log("找到${what}页（页面约 ${probe.textLength} 字），开始识别")
+                    busy = "找到$what，正在识别，可能要半分钟…"
+                    when (val outcome = readPage("北科教务${what}页")) {
+                        is ImportOutcome.Ready -> {
+                            val d = outcome.draft
+                            log("${what}识别完成：课程 ${d.courses.size} 门、考试 ${d.exams.size} 场、作息 ${d.periods.size} 节、当前周 ${d.currentWeek ?: "未写"}")
+                            if (stage == "timetable") {
+                                courseDraft = d
+                                stage = "exam"; stageStart = System.currentTimeMillis(); clicks = 0
+                                busy = "课表识别好了，正在找考试安排…"
+                            } else {
+                                onDraft(courseDraft?.merge(d) ?: d)
+                                auto = false
+                                return@LaunchedEffect
+                            }
+                        }
+                        is ImportOutcome.Failed -> {
+                            log("${what}识别失败：${outcome.reason}")
+                            if (stage == "exam" && courseDraft != null) {
+                                onDraft(courseDraft!!)
+                            } else {
+                                busy = "课表识别失败：${outcome.reason}。可以手动进课表页，再点下面的按钮"
+                            }
+                            auto = false
+                            return@LaunchedEffect
+                        }
+                    }
+                }
+                probe.clicked != null && clicks < 6 -> {
+                    clicks++
+                    log("自动点开「${probe.clicked}」找$what")
+                    busy = "正在点开「${probe.clicked}」…"
+                }
+                now - stageStart > (if (stage == "exam") 30_000 else 45_000) -> {
+                    log("超时没找到${what}页（点过 $clicks 次菜单，页面约 ${probe.textLength} 字），转为手动")
+                    if (stage == "exam" && courseDraft != null) {
+                        onDraft(courseDraft!!)
+                    } else {
+                        busy = "没自动找到课表页。请手动点进“我的课表”，再点下面的按钮"
+                    }
+                    auto = false
+                    return@LaunchedEffect
+                }
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -453,36 +546,33 @@ fun JwglScreen(onBack: () -> Unit, onDraft: (ImportDraft) -> Unit) {
                     HorizontalDivider(color = palette.rule.copy(alpha = 0.55f))
                     Column(Modifier.navigationBarsPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            busy ?: "登录后进入“课表”页或“考试安排”页，再点下方导入。登录信息仅留在系统网页内，督办不会读取。",
+                            busy ?: "登录信息只留在这个网页里，督办看不到。",
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (busy?.startsWith("识别失败") == true) palette.warn else palette.inkSoft,
+                            color = if (busy?.contains("失败") == true || busy?.startsWith("没自动") == true) palette.warn else palette.inkSoft,
                         )
-                        val isBusy = busy != null && busy!!.startsWith("正在")
+                        val isBusy = busy?.startsWith("正在") == true || busy?.startsWith("找到") == true
                         StampButton(
-                            text = if (isBusy) "正在识别…" else "导入当前页面",
+                            text = if (auto) "不等了，直接导入当前页面" else "导入当前页面",
                             onClick = {
-                                if (isBusy) return@StampButton
+                                if (isBusy && !auto) return@StampButton
+                                auto = false
                                 busy = "正在读取页面…"
-                                webView.evaluateJavascript(PAGE_DIGEST_JS) { raw ->
-                                    val text = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
-                                    if (text.isBlank()) {
-                                        busy = "这一页没读到内容，等页面加载完再试"
-                                        return@evaluateJavascript
-                                    }
-                                    busy = "正在识别，可能要半分钟…"
-                                    scope.launch {
-                                        when (val outcome = graph.scheduleImporter.import("北科教务页面", text)) {
-                                            is ImportOutcome.Ready -> {
-                                                busy = null
-                                                onDraft(outcome.draft)
-                                            }
-                                            is ImportOutcome.Failed -> busy = "识别失败：${outcome.reason}"
+                                scope.launch {
+                                    when (val outcome = readPage("北科教务页面")) {
+                                        is ImportOutcome.Ready -> {
+                                            busy = null
+                                            graph.diag.log("jwgl", "手动导入完成：课程 ${outcome.draft.courses.size} 门、考试 ${outcome.draft.exams.size} 场")
+                                            onDraft(courseDraft?.merge(outcome.draft) ?: outcome.draft)
+                                        }
+                                        is ImportOutcome.Failed -> {
+                                            graph.diag.log("jwgl", "手动导入失败：${outcome.reason}")
+                                            busy = "识别失败：${outcome.reason}"
                                         }
                                     }
                                 }
                             },
                             filled = !isBusy,
-                            enabled = !isBusy,
+                            enabled = !(isBusy && !auto),
                         )
                     }
                 }

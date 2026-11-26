@@ -12,7 +12,9 @@ import com.duban.app.MainActivity
 import com.duban.app.R
 import com.duban.app.core.DueText
 import com.duban.app.data.PendingItem
+import com.duban.app.diag.brief
 import com.duban.app.graph
+import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -48,10 +50,18 @@ object PendingPrompts {
         val current = items.map { it.id }.toSet()
         (shown - current).forEach { manager.cancel(notificationId(it)) }
         shown.retainAll(current)
-        items.filter { it.id !in shown }.forEach { item ->
+        val fresh = items.filter { it.id !in shown }
+        if (fresh.isNotEmpty() && !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            context.graph.diag.log("cap", "有 ${fresh.size} 条新建议，但通知权限没开，通知栏弹不出来")
+        }
+        fresh.forEach { item ->
             runCatching { manager.notify(notificationId(item.id), build(context, item)) }
+                .onFailure { context.graph.diag.log("cap", "建议通知发送失败：${it.brief()}") }
             shown += item.id
         }
+        // Only suggestions from the last few minutes float over other apps; older ones stay in the shade.
+        val recent = fresh.filter { it.createdAt.isAfter(Instant.now().minusSeconds(600)) }
+        SuggestionOverlay.update(context, recent, current)
     }
 
     fun cancel(context: Context, pendingId: Long) {
@@ -118,7 +128,7 @@ class SuggestionActionReceiver : BroadcastReceiver() {
                     PendingPrompts.ACTION_IGNORE -> engine.ignore(id)
                 }
             } catch (e: Exception) {
-                context.graph.diag.log("cap", "处理建议按钮出错: ${e.javaClass.simpleName}")
+                context.graph.diag.log("cap", "处理建议按钮出错：${e.brief()}")
             } finally {
                 done.finish()
             }

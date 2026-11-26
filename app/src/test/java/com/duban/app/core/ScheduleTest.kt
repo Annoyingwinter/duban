@@ -173,6 +173,19 @@ class ScheduleImportTest {
     }
 
     @Test
+    fun timetableAndExamDraftsMerge() {
+        val c = Course(0, "高数", "", "", 1, 1, 2, setOf(1))
+        val e = Exam(0, "大物", at("2027-01-08T08:30"))
+        val p = Period(1, LocalTime.of(8, 0), LocalTime.of(8, 45))
+        val merged = ImportDraft(12, listOf(p), listOf(c), emptyList()).merge(ImportDraft(null, emptyList(), listOf(c), listOf(e, e)))
+        assertEquals(12, merged.currentWeek)
+        assertEquals(listOf(p), merged.periods)
+        assertEquals(listOf(c), merged.courses)
+        assertEquals(listOf(e, e), merged.exams)
+        assertEquals(listOf(e), ImportDraft(null, emptyList(), emptyList(), listOf(e)).merge(ImportDraft(null, emptyList(), emptyList(), listOf(e))).exams)
+    }
+
+    @Test
     fun promptCarriesToday() {
         val p = ScheduleImportPrompt.system(LocalDate.parse("2026-11-23"))
         assertTrue(p.contains("2026-11-23"))

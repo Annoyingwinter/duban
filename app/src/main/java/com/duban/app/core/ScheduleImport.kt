@@ -17,6 +17,14 @@ data class ImportDraft(
     val isEmpty: Boolean get() = currentWeek == null && periods.isEmpty() && courses.isEmpty() && exams.isEmpty()
 }
 
+/** Combines the timetable page's draft with the exam page's; the first one wins where both have a value. */
+fun ImportDraft.merge(other: ImportDraft): ImportDraft = ImportDraft(
+    currentWeek = currentWeek ?: other.currentWeek,
+    periods = periods.ifEmpty { other.periods },
+    courses = courses + other.courses.filter { it !in courses },
+    exams = exams + other.exams.filter { e -> exams.none { it.name == e.name && it.start == e.start } },
+)
+
 object ScheduleImportPrompt {
     fun system(today: LocalDate): String = """
         你是课表和考试安排的整理助手。今天是 $today。

@@ -9,6 +9,7 @@ import androidx.core.app.NotificationCompat
 import com.duban.app.MainActivity
 import com.duban.app.R
 import com.duban.app.core.Incoming
+import com.duban.app.diag.brief
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,7 +41,7 @@ class CaptureRunner(private val engine: CaptureEngine, private val log: (String)
         scope.launch {
             try {
                 runCatching { engine.refineQuickAdd(taskId, raw) }
-                    .onFailure { log("AI 补全出错: ${it.javaClass.simpleName}") }
+                    .onFailure { log("AI 补全出错：${it.brief()}") }
             } finally {
                 _refiningIds.update { it - taskId }
             }
@@ -64,13 +65,13 @@ class CaptureRunner(private val engine: CaptureEngine, private val log: (String)
             while (true) {
                 val dueAt = engine.nextDueAt() ?: break
                 delay((dueAt - System.currentTimeMillis()).coerceAtLeast(0) + 200)
-                runCatching { engine.flushDue() }.onFailure { log("处理批次出错: ${it.javaClass.simpleName}") }
+                runCatching { engine.flushDue() }.onFailure { log("处理批次出错：${it.brief()}") }
             }
         }
     }
 
     private fun launchSafely(block: suspend () -> Unit) {
-        scope.launch { runCatching { block() }.onFailure { log("采集出错: ${it.javaClass.simpleName}") } }
+        scope.launch { runCatching { block() }.onFailure { log("采集出错：${it.brief()}") } }
     }
 }
 

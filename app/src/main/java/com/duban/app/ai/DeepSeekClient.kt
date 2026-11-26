@@ -1,6 +1,7 @@
 package com.duban.app.ai
 
 import android.util.Base64
+import com.duban.app.diag.brief
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -19,7 +20,7 @@ fun interface AiChat {
 }
 
 /** DeepSeek's OpenAI-compatible chat endpoint, called directly so the app needs no network library. */
-class DeepSeekClient(private val key: () -> String?) : AiChat {
+class DeepSeekClient(private val key: () -> String?, private val log: (String) -> Unit = {}) : AiChat {
 
     override suspend fun chat(system: String, user: String, images: List<ByteArray>): AiResult =
         request(system, user, images, jsonReply = true)
@@ -30,7 +31,12 @@ class DeepSeekClient(private val key: () -> String?) : AiChat {
     private suspend fun request(system: String, user: String, images: List<ByteArray>, jsonReply: Boolean): AiResult =
         withContext(Dispatchers.IO) {
             val apiKey = key()?.trim().orEmpty()
-            if (apiKey.isEmpty()) return@withContext AiResult.Failed("没有填写 API key")
+            if (apiKey.isEmpty()) {
+                log("没调用模型：没有填写 API key")
+                return@withContext AiResult.Failed("没有填写 API key")
+            }
+            val startedAt = System.currentTimeMillis()
+            fun seconds() = (System.currentTimeMillis() - startedAt) / 1000
 
             val userContent: Any = if (images.isEmpty()) user else JSONArray().apply {
                 put(JSONObject().put("type", "text").put("text", user))
@@ -66,15 +72,24 @@ class DeepSeekClient(private val key: () -> String?) : AiChat {
                             ?.let { JSONObject(it).optJSONObject("error")?.optString("message") }
                             ?.trim()?.take(80)
                     }.getOrNull()
+                    log("模型请求失败：${describe(code, detail)}，用时 ${seconds()} 秒，${images.size} 张图")
                     return@withContext AiResult.Failed(describe(code, detail))
                 }
                 val reply = connection.inputStream.bufferedReader().use { it.readText() }
                 val content = JSONObject(reply).getJSONArray("choices").getJSONObject(0)
                     .getJSONObject("message").optString("content")
+                log("模型请求成功，用时 ${seconds()} 秒，${images.size} 张图" + if (content.isBlank()) "，但返回为空" else "")
                 // In JSON mode the API may return only spaces when the model's output was not JSON.
                 if (content.isBlank()) AiResult.Failed("模型返回为空") else AiResult.Ok(content)
             } catch (e: Exception) {
-                AiResult.Failed("网络错误：${e.javaClass.simpleName}")
+                val reason = when (e) {
+                    is java.net.UnknownHostException -> "连不上 api.deepseek.com（没网或域名解析失败）"
+                    is java.net.SocketTimeoutException -> "等模型回复超时"
+                    is javax.net.ssl.SSLException -> "安全连接失败（网络被拦截或手机时间不对）"
+                    else -> e.brief()
+                }
+                log("模型请求出错：$reason，用时 ${seconds()} 秒")
+                AiResult.Failed("网络错误：$reason")
             } finally {
                 connection?.disconnect()
             }

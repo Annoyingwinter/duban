@@ -17,6 +17,8 @@ import com.duban.app.board.LockBoardPolicy.Decision
 import com.duban.app.capture.PendingPrompts
 import com.duban.app.core.BoardComposer
 import com.duban.app.core.StatusTextBuilder
+import com.duban.app.diag.PermissionAudit
+import com.duban.app.diag.brief
 import com.duban.app.graph
 import com.duban.app.schedule.ReminderAlarm
 import kotlinx.coroutines.delay
@@ -40,7 +42,10 @@ class BoardService : LifecycleService() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> onScreenChange("息屏", screenOn = false)
-                Intent.ACTION_SCREEN_ON -> onScreenChange("亮屏", screenOn = true)
+                Intent.ACTION_SCREEN_ON -> {
+                    onScreenChange("亮屏", screenOn = true)
+                    PermissionAudit.report(this@BoardService, "亮屏")
+                }
                 Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
                     refreshPulse.tryEmit(Unit)
                     lifecycleScope.launch { runCatching { ReminderAlarm.rearm(this@BoardService) } }
@@ -53,6 +58,7 @@ class BoardService : LifecycleService() {
         super.onCreate()
         running = true
         graph.diag.log(TAG, "服务启动")
+        PermissionAudit.report(this, "服务启动")
         StatusNotification.ensureChannel(this)
         goForeground()
         val filter = IntentFilter().apply {
@@ -78,6 +84,9 @@ class BoardService : LifecycleService() {
         lifecycleScope.launch {
             combine(graph.scheduleSnapshots, merge(periodic, refreshPulse)) { snapshot, _ -> snapshot }
                 .collect { snapshot ->
+                    if (snapshot.courses.isNotEmpty() && snapshot.semester == null) {
+                        graph.diag.log("remind", "有 ${snapshot.courses.size} 门课，但还没设第一周周一或每节课时间，课程不会上看板也不会提醒")
+                    }
                     ReminderAlarm.arm(this@BoardService, snapshot.nextReminder(Instant.now(), ZoneId.systemDefault()))
                 }
         }
@@ -151,7 +160,7 @@ class BoardService : LifecycleService() {
         val notification = StatusNotification.build(this, "督办正在运行", "锁屏看板已就绪", emptyList())
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         runCatching { ServiceCompat.startForeground(this, StatusNotification.NOTIFICATION_ID, notification, type) }
-            .onFailure { graph.diag.log(TAG, "进入前台失败: $it") }
+            .onFailure { graph.diag.log(TAG, "进入前台失败（常驻通知出不来，服务可能很快被杀）：${it.brief()}") }
     }
 
     private fun onScreenChange(label: String, screenOn: Boolean) {
@@ -172,7 +181,7 @@ class BoardService : LifecycleService() {
         val intent = Intent(this, LockBoardActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         runCatching { startActivity(intent) }
-            .onFailure { graph.diag.log(TAG, "拉起失败: $it") }
+            .onFailure { graph.diag.log(TAG, "拉起锁屏看板失败：${it.brief()}") }
     }
 
     companion object {
@@ -186,7 +195,7 @@ class BoardService : LifecycleService() {
         fun start(context: Context) {
             runCatching {
                 ContextCompat.startForegroundService(context, Intent(context, BoardService::class.java))
-            }.onFailure { context.graph.diag.log(TAG, "启动服务失败: $it") }
+            }.onFailure { context.graph.diag.log(TAG, "启动服务失败（系统不允许后台启动时会这样）：${it.brief()}") }
         }
     }
 }

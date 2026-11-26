@@ -28,7 +28,7 @@ import java.io.File
 /** Hand-wired dependencies, created once per process. */
 class AppGraph(app: Application) {
     val prefs = Prefs(app)
-    val diag = DiagLog(File(app.filesDir, "diag.log"))
+    val diag = DiagLog(File(app.filesDir, "diag.log"), maxLines = 2000)
 
     val secrets = SecretStore(app)
 
@@ -44,7 +44,7 @@ class AppGraph(app: Application) {
     val semester = SemesterStore(app)
     val scheduleSnapshots by lazy { scheduleSnapshots(schedule, semester) }
 
-    val ai by lazy { DeepSeekClient { secrets.apiKey } }
+    val ai by lazy { DeepSeekClient({ secrets.apiKey }, { diag.log("ai", it) }) }
     val scheduleImporter by lazy { ScheduleImporter(ai) }
     val captureEngine: CaptureEngine by lazy {
         CaptureEngine(
