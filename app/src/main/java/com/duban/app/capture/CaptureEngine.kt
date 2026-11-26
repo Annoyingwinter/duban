@@ -28,18 +28,28 @@ class CaptureEngine(
     private val conversations: ConversationStore,
     private val tasks: TaskStore,
     private val captureEnabled: () -> Boolean,
+    /** When false (the default) every conversation of a ticked app is read; the whitelist only narrows it. */
+    private val whitelistOnly: () -> Boolean = { false },
     private val clock: () -> Instant = Instant::now,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val log: (String) -> Unit = {},
-    private val buffer: MessageBuffer = MessageBuffer(),
+    // A short quiet period, so the suggestion shows up soon after the message, not a minute later.
+    private val buffer: MessageBuffer = MessageBuffer(quietMillis = 15_000),
 ) {
-    /** Only whitelisted, suspect messages go any further; for the rest only the conversation name is noted. */
+    /**
+     * Suspect messages go on to the model; for the rest only the conversation name is noted.
+     * Each decision is logged without the message text, so "nothing was captured" can be traced.
+     */
     suspend fun onNotification(msg: Incoming) {
         conversations.seen(msg.conversation, clock())
-        if (!captureEnabled()) return
-        if (!conversations.isWhitelisted(msg.conversation)) return
-        if (!Prefilter.isSuspect(msg.text)) return
-        buffer.add(msg, clock().toEpochMilli())
+        val decision = when {
+            !captureEnabled() -> "采集总开关已关"
+            whitelistOnly() && !conversations.isWhitelisted(msg.conversation) -> "不在白名单"
+            !Prefilter.isSuspect(msg.text) -> "像闲聊，跳过"
+            !buffer.add(msg, clock().toEpochMilli()) -> "重复消息"
+            else -> "待识别"
+        }
+        log("${msg.source.name} 通知：$decision")
     }
 
     suspend fun flushDue() {
@@ -74,6 +84,7 @@ class CaptureEngine(
             }
         }
         if (rows.isNotEmpty()) pending.add(rows)
+        log("识别完成：${rows.size} 条建议" + if (items != null && rows.isEmpty()) "（模型认为没有待办）" else "")
     }
 
     suspend fun accept(id: Long) {

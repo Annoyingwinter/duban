@@ -26,6 +26,11 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("capture_apps", null)?.toSet() ?: setOf("com.tencent.mm")
         set(value) = sp.edit().putStringSet("capture_apps", HashSet(value)).apply()
 
+    /** Off by default: every conversation of a ticked app is read. On: only ticked conversations. */
+    var whitelistOnly: Boolean
+        get() = sp.getBoolean("whitelist_only", false)
+        set(value) = sp.edit().putBoolean("whitelist_only", value).apply()
+
     var onboardingDone: Boolean
         get() = sp.getBoolean("onboarding_done", false)
         set(value) = sp.edit().putBoolean("onboarding_done", value).apply()

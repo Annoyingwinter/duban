@@ -86,6 +86,10 @@
         </activity>
 
         <receiver
+            android:name=".capture.SuggestionActionReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".schedule.ReminderReceiver"
             android:exported="false" />
 

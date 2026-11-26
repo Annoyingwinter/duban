@@ -84,7 +84,12 @@ class CaptureEngineTest {
         override suspend fun clearCompleted() = Unit
     }
 
-    private class Rig(reply: AiResult, vararg whitelisted: String, var enabled: Boolean = true) {
+    private class Rig(
+        reply: AiResult,
+        vararg whitelisted: String,
+        var enabled: Boolean = true,
+        var whitelistOnly: Boolean = false,
+    ) {
         val ai = FakeAi(reply)
         val pending = MemPending()
         val conversations = MemConversations(*whitelisted)
@@ -93,6 +98,7 @@ class CaptureEngineTest {
         val engine = CaptureEngine(
             ai, pending, conversations, tasks,
             captureEnabled = { enabled },
+            whitelistOnly = { whitelistOnly },
             clock = { Instant.ofEpochMilli(millis) },
             zone = zone,
             buffer = MessageBuffer(quietMillis = 45_000, maxBatch = 10),
@@ -105,8 +111,16 @@ class CaptureEngineTest {
     }
 
     @Test
-    fun notWhitelisted_neverReachesModel() = runTest {
+    fun byDefault_everyConversationIsRead() = runTest {
         val rig = Rig(AiResult.Ok(oneItem))
+        rig.engine.onNotification(suspect)
+        rig.flushAfterQuiet()
+        assertEquals(1, rig.pending.rows.value.size)
+    }
+
+    @Test
+    fun notWhitelisted_neverReachesModel() = runTest {
+        val rig = Rig(AiResult.Ok(oneItem), whitelistOnly = true)
         rig.engine.onNotification(suspect)
         rig.flushAfterQuiet()
         assertTrue(rig.ai.calls.isEmpty())

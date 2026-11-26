@@ -69,6 +69,7 @@ fun AiSettingsScreen(onBack: () -> Unit) {
     var searchQuery by remember { mutableStateOf("") }
     var confirmClearPending by remember { mutableStateOf(false) }
     var confirmClearConversations by remember { mutableStateOf(false) }
+    var whitelistOnly by remember { mutableStateOf(graph.prefs.whitelistOnly) }
     val snackbar = remember { SnackbarHostState() }
     var confirmClearKey by remember { mutableStateOf(false) }
 
@@ -221,6 +222,20 @@ fun AiSettingsScreen(onBack: () -> Unit) {
                             )
                         }
                     }
+                }
+            }
+
+            item {
+                Row(Modifier.fillMaxWidth().paperCard().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("只读白名单里的会话", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (whitelistOnly) "只有下面勾选的会话会被识别。" else "关闭时，勾选的应用里所有会话都会识别（推荐）；闲聊会先在手机上过滤掉。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSoft,
+                        )
+                    }
+                    Switch(checked = whitelistOnly, onCheckedChange = { whitelistOnly = it; graph.prefs.whitelistOnly = it })
                 }
             }
 

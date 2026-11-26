@@ -46,9 +46,16 @@ class AppGraph(app: Application) {
 
     val ai by lazy { DeepSeekClient { secrets.apiKey } }
     val scheduleImporter by lazy { ScheduleImporter(ai) }
+    val captureEngine: CaptureEngine by lazy {
+        CaptureEngine(
+            ai, pending, conversations, tasks,
+            captureEnabled = { prefs.wechatCaptureEnabled },
+            whitelistOnly = { prefs.whitelistOnly },
+            log = { diag.log("cap", it) },
+        )
+    }
     val capture: CaptureRunner by lazy {
         val log: (String) -> Unit = { diag.log("cap", it) }
-        val engine = CaptureEngine(ai, pending, conversations, tasks, captureEnabled = { prefs.wechatCaptureEnabled }, log = log)
-        CaptureRunner(engine, log)
+        CaptureRunner(captureEngine, log)
     }
 }

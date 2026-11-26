@@ -14,7 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.duban.app.board.LockBoardPolicy.Decision
-import com.duban.app.capture.PendingNotification
+import com.duban.app.capture.PendingPrompts
 import com.duban.app.core.BoardComposer
 import com.duban.app.core.StatusTextBuilder
 import com.duban.app.graph
@@ -86,8 +86,8 @@ class BoardService : LifecycleService() {
     /** Shows how many captured items wait for an answer, and scrubs/drops old ones after a week. */
     private fun keepPendingCurrent() {
         lifecycleScope.launch {
-            graph.pending.observePending().map { it.size }.distinctUntilChanged().collect { count ->
-                PendingNotification.update(this@BoardService, count)
+            graph.pending.observePending().collect { items ->
+                PendingPrompts.sync(this@BoardService, items)
             }
         }
         lifecycleScope.launch {
