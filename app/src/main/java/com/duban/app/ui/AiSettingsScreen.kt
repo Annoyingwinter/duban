@@ -242,16 +242,35 @@ fun AiSettingsScreen(onBack: () -> Unit) {
             item {
                 SectionLabel(
                     text = "会话白名单（已选 $whitelistedCount / 共 ${conversations.size}）",
-                    trailing = if (nonWhitelistedCount > 0) {
+                    trailing = if (conversations.isNotEmpty()) {
                         {
-                            Text(
-                                "清除未勾选",
-                                color = palette.inkSoft,
-                                fontSize = 12.sp,
-                                modifier = Modifier
-                                    .clickable { confirmClearConversations = true }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                            )
+                            // With a search typed, select-all acts on the matches only.
+                            val targets = filteredConversations
+                            val allOn = targets.isNotEmpty() && targets.all { it.whitelisted }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    when {
+                                        allOn -> "全不选"
+                                        searchQuery.isNotBlank() -> "全选搜到的"
+                                        else -> "全选"
+                                    },
+                                    color = palette.seal,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier
+                                        .clickable { scope.launch { graph.conversations.setWhitelisted(targets.map { it.name }, !allOn) } }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                                if (nonWhitelistedCount > 0) {
+                                    Text(
+                                        "清除未勾选",
+                                        color = palette.inkSoft,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier
+                                            .clickable { confirmClearConversations = true }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
                         }
                     } else null,
                 )

@@ -100,6 +100,9 @@ interface ConversationDao {
     @Query("UPDATE conversations SET whitelisted = :value WHERE name = :name")
     suspend fun setWhitelisted(name: String, value: Boolean)
 
+    @Query("UPDATE conversations SET whitelisted = :value WHERE name IN (:names)")
+    suspend fun setWhitelistedMany(names: List<String>, value: Boolean)
+
     @Query("SELECT whitelisted FROM conversations WHERE name = :name")
     suspend fun isWhitelisted(name: String): Boolean?
 
@@ -173,6 +176,10 @@ class RoomConversationStore(private val dao: ConversationDao) : ConversationStor
     override suspend fun seen(name: String, at: Instant) = dao.seen(name, at.toEpochMilli())
 
     override suspend fun setWhitelisted(name: String, value: Boolean) = dao.setWhitelisted(name, value)
+
+    // SQLite caps bound parameters per statement, so very long lists go in chunks.
+    override suspend fun setWhitelisted(names: List<String>, value: Boolean) =
+        names.chunked(500).forEach { dao.setWhitelistedMany(it, value) }
 
     override suspend fun isWhitelisted(name: String): Boolean = dao.isWhitelisted(name) == true
 

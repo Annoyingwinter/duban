@@ -60,6 +60,7 @@ class CaptureEngineTest {
         override fun observeAll(): Flow<List<Conversation>> = MutableStateFlow(emptyList())
         override suspend fun seen(name: String, at: Instant) { seen += name }
         override suspend fun setWhitelisted(name: String, value: Boolean) { if (value) white += name else white -= name }
+        override suspend fun setWhitelisted(names: List<String>, value: Boolean) = names.forEach { setWhitelisted(it, value) }
         override suspend fun isWhitelisted(name: String) = name in white
         override suspend fun clearNonWhitelisted(): List<Conversation> {
             seen.retainAll(white)

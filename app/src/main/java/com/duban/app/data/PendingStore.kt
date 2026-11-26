@@ -39,6 +39,7 @@ interface ConversationStore {
     fun observeAll(): Flow<List<Conversation>>
     suspend fun seen(name: String, at: Instant)
     suspend fun setWhitelisted(name: String, value: Boolean)
+    suspend fun setWhitelisted(names: List<String>, value: Boolean)
     suspend fun isWhitelisted(name: String): Boolean
     /** Removes the unticked conversations and returns them, so the removal can be undone. */
     suspend fun clearNonWhitelisted(): List<Conversation>
