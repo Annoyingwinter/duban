@@ -59,6 +59,7 @@ import com.duban.app.core.Course
 import com.duban.app.core.Exam
 import com.duban.app.core.ImportDraft
 import com.duban.app.core.Period
+import com.duban.app.core.ScheduleSnapshot
 import com.duban.app.core.Semester
 import com.duban.app.core.WeekSpec
 import com.duban.app.graph
@@ -78,6 +79,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 
 private const val JWGL_URL = "https://jwgl.ustb.edu.cn"
+private val hhmm = DateTimeFormatter.ofPattern("HH:mm")
 private val weekdayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 private val examFormat = DateTimeFormatter.ofPattern("M月d日 HH:mm")
 private val examDateFormat = DateTimeFormatter.ofPattern("M月d日")
@@ -108,6 +110,7 @@ fun ScheduleScreen(onBack: () -> Unit, onOpenJwgl: () -> Unit, onDraft: (ImportD
     val firstMonday by graph.semester.firstMonday.collectAsStateWithLifecycle()
     val periods by graph.semester.periods.collectAsStateWithLifecycle()
     val courses by graph.schedule.observeCourses().collectAsStateWithLifecycle(initialValue = emptyList())
+    val snapshot by graph.scheduleSnapshots.collectAsStateWithLifecycle(initialValue = ScheduleSnapshot.EMPTY)
     val exams by graph.schedule.observeExams().collectAsStateWithLifecycle(initialValue = emptyList())
 
     var busy by remember { mutableStateOf<String?>(null) }
@@ -244,7 +247,36 @@ fun ScheduleScreen(onBack: () -> Unit, onOpenJwgl: () -> Unit, onDraft: (ImportD
                 }, strong = false)
             }
 
-            item { SectionLabel("课程 ${courses.size} 门") }
+            // The same timetable, laid out by date: what is on which day, at what time.
+            val upcoming = snapshot.occurrences(java.time.Instant.now(), zone, days = 7)
+                .filter { !it.start.atZone(zone).toLocalDate().isBefore(LocalDate.now(zone)) }
+                .groupBy { it.start.atZone(zone).toLocalDate() }
+            if (courses.isNotEmpty() && snapshot.semester != null) {
+                val today = LocalDate.now(zone)
+                item { SectionLabel("接下来 7 天（今天是第 ${snapshot.semester!!.weekOf(today)} 周）") }
+                if (upcoming.isEmpty()) {
+                    item { Text("这 7 天没有课。", style = MaterialTheme.typography.bodySmall, color = palette.inkSoft) }
+                }
+                upcoming.forEach { (day, list) ->
+                    item(key = "day:$day") {
+                        Column(Modifier.fillMaxWidth().paperCard().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val label = when (day) {
+                                today -> "今天"
+                                today.plusDays(1) -> "明天"
+                                else -> weekdayNames[day.dayOfWeek.value - 1]
+                            }
+                            Text("${day.monthValue}月${day.dayOfMonth}日 · $label", style = MaterialTheme.typography.titleSmall, color = palette.seal)
+                            list.forEach { o ->
+                                val time = "${hhmm.format(o.start.atZone(zone))}-${hhmm.format(o.end.atZone(zone))}"
+                                val place = o.course.location.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                                Text("$time  ${o.course.name}$place", style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            }
+
+            item { SectionLabel("课程 ${courses.size} 门（按星期）") }
             items(courses, key = { "course:${it.id}" }) { c ->
                 Row(
                     Modifier.fillMaxWidth().paperCard().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
@@ -597,7 +629,7 @@ fun ImportReviewScreen(draft: ImportDraft, onDone: () -> Unit, onCancel: () -> U
     val existingCourses by graph.schedule.observeCourses().collectAsStateWithLifecycle(initialValue = emptyList())
     var courses by remember { mutableStateOf(draft.courses) }
     var exams by remember { mutableStateOf(draft.exams) }
-    val suggestedMonday = draft.currentWeek?.let { Semester.firstMondayFor(LocalDate.now(zone), it) }
+    val suggestedMonday = draft.suggestedFirstMonday(LocalDate.now(zone))
     var applyMonday by remember { mutableStateOf(suggestedMonday != null) }
     var applyPeriods by remember { mutableStateOf(draft.periods.isNotEmpty()) }
     var replaceCourses by remember { mutableStateOf(draft.courses.isNotEmpty()) }
@@ -646,7 +678,8 @@ fun ImportReviewScreen(draft: ImportDraft, onDone: () -> Unit, onCancel: () -> U
                     CheckRow(
                         applyMonday,
                         { applyMonday = it },
-                        "页面显示当前是第 ${draft.currentWeek} 周，第一周周一推算为 ${suggestedMonday.monthValue}月${suggestedMonday.dayOfMonth}日，使用该日期",
+                        (if (draft.firstMonday != null) "页面上写明第一周从 " else "页面显示当前是第 ${draft.currentWeek} 周，第一周周一推算为 ") +
+                            "${suggestedMonday.monthValue}月${suggestedMonday.dayOfMonth}日，使用该日期",
                     )
                 }
             }

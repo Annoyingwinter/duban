@@ -173,6 +173,15 @@ class ScheduleImportTest {
     }
 
     @Test
+    fun firstMondayFromPageWinsAndSnapsToMonday() {
+        val d = ScheduleImportParser.parse("""{"current_week":13,"first_monday":"2026-09-02","courses":[]}""", zone)!!
+        assertEquals(LocalDate.parse("2026-08-31"), d.firstMonday)
+        assertEquals(LocalDate.parse("2026-08-31"), d.suggestedFirstMonday(LocalDate.parse("2026-12-30")))
+        val onlyWeek = ScheduleImportParser.parse("""{"current_week":13,"first_monday":null,"courses":[]}""", zone)!!
+        assertEquals(LocalDate.parse("2026-08-31"), onlyWeek.suggestedFirstMonday(LocalDate.parse("2026-11-25")))
+    }
+
+    @Test
     fun timetableAndExamDraftsMerge() {
         val c = Course(0, "高数", "", "", 1, 1, 2, setOf(1))
         val e = Exam(0, "大物", at("2027-01-08T08:30"))
