@@ -62,8 +62,12 @@ object SuggestionOverlay {
             return
         }
         val card = buildCard(app, item)
+        val position = app.graph.prefs.overlayPosition
+        val metrics = app.resources.displayMetrics
+        val cardWidth = if (position == "top") WindowManager.LayoutParams.MATCH_PARENT
+        else minOf(metrics.widthPixels - dp(app, 16), dp(app, 330))
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            cardWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -71,8 +75,12 @@ object SuggestionOverlay {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP
-            y = dp(app, 40)
+            when (position) {
+                "top" -> { gravity = Gravity.TOP; y = dp(app, 40) }
+                // Above the chat input bar and the gesture area, so the card never covers the send button.
+                "left" -> { gravity = Gravity.BOTTOM or Gravity.START; y = dp(app, 150) }
+                else -> { gravity = Gravity.BOTTOM or Gravity.END; y = dp(app, 150) }
+            }
         }
         try {
             app.getSystemService(WindowManager::class.java).addView(card, params)
@@ -155,7 +163,7 @@ object SuggestionOverlay {
 
         updateCounter()
         return FrameLayout(context).apply {
-            setPadding(dp(context, 12), 0, dp(context, 12), dp(context, 8))
+            setPadding(dp(context, 8), 0, dp(context, 8), dp(context, 8))
             addView(card)
         }
     }

@@ -30,6 +30,7 @@ interface TaskStore {
 class TaskRepository(
     private val dao: TaskDao,
     private val clock: () -> Instant = Instant::now,
+    private val log: (String) -> Unit = {},
 ) : TaskStore {
 
     override fun observeAll(): Flow<List<Task>> = dao.observeAll().map { rows -> rows.map { it.toDomain() } }
@@ -74,7 +75,12 @@ class TaskRepository(
         )
     }
 
-    override suspend fun complete(id: Long) = dao.complete(id, clock().toEpochMilli())
+    override suspend fun complete(id: Long) {
+        // The caller is named so "a task finished by itself" can be traced to the screen or button that did it.
+        val caller = Throwable().stackTrace.firstOrNull { it.className.startsWith("com.duban") && !it.className.contains("TaskRepository") }
+        log("待办 #$id 标为完成，调用方：${caller?.let { "${it.fileName}:${it.lineNumber}" } ?: "未知"}")
+        dao.complete(id, clock().toEpochMilli())
+    }
 
     override suspend fun reopen(id: Long) = dao.reopen(id)
 

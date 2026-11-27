@@ -5,6 +5,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.ClipboardManager
 import android.webkit.CookieManager
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import com.duban.app.schedule.runJs
 import com.duban.app.schedule.probeJs
@@ -473,7 +474,14 @@ fun JwglScreen(onBack: () -> Unit, onDraft: (ImportDraft) -> Unit) {
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            // Some campus systems refuse in-app browsers by their "wv" user-agent mark; look like plain Chrome instead.
+            settings.userAgentString = settings.userAgentString.replace("; wv", "").replace(Regex("Version/\\S+ "), "")
             webViewClient = object : WebViewClient() {
+                override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, response: WebResourceResponse?) {
+                    if (request?.isForMainFrame == true) {
+                        graph.diag.log("jwgl", "教务页面返回 HTTP ${response?.statusCode}：${request.url.host}${request.url.path}")
+                    }
+                }
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                     if (request?.isForMainFrame == true) {
                         graph.diag.log("jwgl", "页面加载失败：${error?.description}（错误码 ${error?.errorCode}）${request.url.host}")
@@ -499,11 +507,26 @@ fun JwglScreen(onBack: () -> Unit, onDraft: (ImportDraft) -> Unit) {
         var stage = "login"
         var stageStart = System.currentTimeMillis()
         var clicks = 0
+        var serverErrors = 0
         busy = "请在上面登录，登录后会自动找课表和考试安排"
         while (true) {
             delay(2000)
             val mode = when (stage) { "login" -> "none"; "exam" -> "exam"; else -> "timetable" }
             val probe = parseProbe(webView.runJs(probeJs(mode))) ?: continue
+            if (probe.errorPage) {
+                serverErrors++
+                if (serverErrors > 3) {
+                    log("教务系统连续 3 次返回 500 错误页，停止自动重试（多半是学校服务器的问题）")
+                    busy = "教务系统一直报 500 错误，多半是学校服务器的问题。可以过会儿点“刷新”，或者用截图导入"
+                    auto = false
+                    return@LaunchedEffect
+                }
+                log("教务系统返回 500 错误页（${probe.host}），第 $serverErrors 次重新打开首页")
+                busy = "教务系统报 500 错误，正在第 $serverErrors 次重试…"
+                delay(3000)
+                webView.loadUrl(JWGL_URL)
+                continue
+            }
             if (probe.onLoginPage) continue
             val now = System.currentTimeMillis()
             if (stage == "login") {

@@ -14,6 +14,8 @@ data class JwglProbe(
     /** The menu entry the probe clicked to get closer, if any. */
     val clicked: String?,
     val textLength: Int,
+    /** The server answered with its "500 system error" page instead of content. */
+    val errorPage: Boolean = false,
 ) {
     val onLoginPage: Boolean get() = host.contains("sso.") || host.isEmpty()
 }
@@ -39,7 +41,8 @@ fun probeJs(mode: String): String = """
   var timetable = hasTable && dayHits >= 3 && /节/.test(text);
   var exam = hasTable && /考试/.test(text) && /(考场|考试地点|考试时间|座位|考试日期)/.test(text);
   var clicked = null;
-  if (mode !== 'none' && !(mode === 'exam' ? exam : timetable)) {
+  var errEarly = text.length < 600 && /(500\s*error|System Error|服务器内部错误)/i.test(text);
+  if (!errEarly && mode !== 'none' && !(mode === 'exam' ? exam : timetable)) {
     var pats = mode === 'exam'
       ? [/^我的考试$/, /^考试安排/, /考试安排查询/, /^考试查询$/, /学生考试/, /考试/]
       : [/^我的课表$/, /^学生课表/, /个人课表/, /^课表查询$/, /本学期课表/, /学期课表/, /课表/];
@@ -62,7 +65,8 @@ fun probeJs(mode: String): String = """
       }
     }
   }
-  return JSON.stringify({ host: location.host, timetable: timetable, exam: exam, clicked: clicked, len: text.length });
+  var err = text.length < 600 && /(500\s*error|System Error|服务器内部错误|Internal Server Error)/i.test(text);
+  return JSON.stringify({ host: location.host, timetable: timetable, exam: exam, clicked: clicked, len: text.length, err: err });
 })('$mode');
 """
 
@@ -83,6 +87,7 @@ fun parseProbe(raw: String?): JwglProbe? = raw?.let {
             hasExams = o.optBoolean("exam"),
             clicked = o.optString("clicked").takeIf { c -> !o.isNull("clicked") && c.isNotEmpty() },
             textLength = o.optInt("len"),
+            errorPage = o.optBoolean("err"),
         )
     }.getOrNull()
 }

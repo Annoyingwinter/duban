@@ -70,7 +70,14 @@ class LockBoardActivity : ComponentActivity() {
                     board = board,
                     pendingCount = pending.size,
                     now = now,
-                    onComplete = { id -> lifecycleScope.launch { store.complete(id) } },
+                    onComplete = { id ->
+                        graph.diag.log("task", "锁屏看板上长按完成了一条待办（#$id）")
+                        lifecycleScope.launch { store.complete(id) }
+                    },
+                    onUndo = { id ->
+                        graph.diag.log("task", "锁屏看板上撤销了完成（#$id）")
+                        lifecycleScope.launch { store.reopen(id) }
+                    },
                     onOpenApp = ::openApp,
                     onDismiss = { close("用户划走") },
                 )

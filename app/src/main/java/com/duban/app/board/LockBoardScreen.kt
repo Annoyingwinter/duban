@@ -18,6 +18,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -52,12 +65,25 @@ fun LockBoardScreen(
     pendingCount: Int,
     now: LocalDateTime,
     onComplete: (Long) -> Unit,
+    onUndo: (Long) -> Unit,
     onOpenApp: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val palette = LocalPalette.current
     val font = LocalStyle.current.font
     val haptics = LocalHapticFeedback.current
+
+    // The board shows up the moment the phone is picked up, so a single tap must never finish a task:
+    // completing takes a long press, and the last completion can be undone for a few seconds.
+    var hint by remember { mutableStateOf(false) }
+    var justDone by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    LaunchedEffect(hint) { if (hint) { delay(3000); hint = false } }
+    LaunchedEffect(justDone) { if (justDone != null) { delay(6000); justDone = null } }
+    val complete: (Long, String) -> Unit = { id, title ->
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        onComplete(id)
+        justDone = id to title
+    }
 
     Box(Modifier.fillMaxSize().background(Scrim).swipeUpToDismiss(onDismiss)) {
         Column(
@@ -112,10 +138,9 @@ fun LockBoardScreen(
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (next != null) {
-                        StampButton("完成", {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onComplete(next.taskId)
-                        }, filled = true)
+                        HoldToComplete(onTap = { hint = true }, onHold = { complete(next.taskId, next.title) }) {
+                            StampButton("长按完成", { hint = true }, filled = true)
+                        }
                     }
                     StampButton("打开督办", onOpenApp, strong = false)
                 }
@@ -125,10 +150,7 @@ fun LockBoardScreen(
                 PaperCard {
                     SectionLabel("待完成")
                     board.today.forEach { item ->
-                        TodayRow(item) {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onComplete(item.taskId)
-                        }
+                        TodayRow(item, onTap = { hint = true }, onHold = { complete(item.taskId, item.title) })
                     }
                     if (board.moreTodayCount > 0) {
                         Text("还有 ${board.moreTodayCount} 件", color = palette.inkSoft, fontSize = 13.sp, fontFamily = font)
@@ -177,6 +199,21 @@ fun LockBoardScreen(
                 }
             }
 
+            if (hint) {
+                Text("要长按“完成”才会勾掉，防止拿起手机时误触", color = OnWallpaper, fontSize = 14.sp, fontFamily = font,
+                    modifier = Modifier.padding(horizontal = 6.dp))
+            }
+            justDone?.let { (id, title) ->
+                Row(
+                    Modifier.fillMaxWidth().paperCard().padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("已完成「${title.take(14)}」", color = palette.ink, fontSize = 14.sp, fontFamily = font,
+                        modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    StampButton("撤销", { onUndo(id); justDone = null }, strong = false)
+                }
+            }
+
             Spacer(Modifier.weight(1f))
             Text(
                 "上滑回到系统锁屏",
@@ -199,15 +236,13 @@ private fun PaperCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun TodayRow(item: BoardItem, onComplete: () -> Unit) {
+private fun TodayRow(item: BoardItem, onTap: () -> Unit, onHold: () -> Unit) {
     val palette = LocalPalette.current
     val font = LocalStyle.current.font
     Row(verticalAlignment = Alignment.CenterVertically) {
-        SealCheckbox(
-            checked = false,
-            overdue = item.overdue,
-            onToggle = onComplete,
-        )
+        HoldToComplete(onTap = onTap, onHold = onHold) {
+            SealCheckbox(checked = false, overdue = item.overdue, onToggle = onTap)
+        }
         Column(Modifier.weight(1f).padding(start = 6.dp)) {
             Text(item.title, color = palette.ink, fontSize = 16.sp, fontFamily = font, maxLines = 1, overflow = TextOverflow.Ellipsis)
             item.dueText?.let {
@@ -215,17 +250,43 @@ private fun TodayRow(item: BoardItem, onComplete: () -> Unit) {
             }
         }
         Text(
-            "完成",
+            "长按完成",
             color = palette.seal,
             fontSize = 13.sp,
             fontFamily = font,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier
                 .clip(RoundedCornerShape(4.dp))
-                .clickable(onClick = onComplete)
+                .pointerInput(item.taskId) { detectTapGestures(onTap = { onTap() }, onLongPress = { onHold() }) }
                 .padding(horizontal = 10.dp, vertical = 8.dp),
         )
     }
+}
+
+/** Wraps a control so a tap only shows the hint and a long press does the work. */
+@Composable
+private fun HoldToComplete(onTap: () -> Unit, onHold: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                down.consume()
+                val held = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    waitForUpOrCancellation(pass = PointerEventPass.Initial)?.also { it.consume() }
+                }
+                if (held == null) {
+                    onHold()
+                    // Swallow the rest of this press so the child does not see a click when the finger lifts.
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        event.changes.forEach { it.consume() }
+                    } while (event.changes.any { it.pressed })
+                } else {
+                    onTap()
+                }
+            }
+        },
+    ) { content() }
 }
 
 private fun detailLine(item: BoardItem): String =

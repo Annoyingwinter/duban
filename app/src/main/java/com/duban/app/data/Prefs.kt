@@ -31,6 +31,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("whitelist_only", false)
         set(value) = sp.edit().putBoolean("whitelist_only", value).apply()
 
+    /** Where the floating suggestion card sits: "right", "left" (bottom corners) or "top". */
+    var overlayPosition: String
+        get() = sp.getString("overlay_position", "right") ?: "right"
+        set(value) = sp.edit().putString("overlay_position", value).apply()
+
     var onboardingDone: Boolean
         get() = sp.getBoolean("onboarding_done", false)
         set(value) = sp.edit().putBoolean("onboarding_done", value).apply()

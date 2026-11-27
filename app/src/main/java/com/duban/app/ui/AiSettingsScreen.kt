@@ -70,6 +70,7 @@ fun AiSettingsScreen(onBack: () -> Unit) {
     var confirmClearPending by remember { mutableStateOf(false) }
     var confirmClearConversations by remember { mutableStateOf(false) }
     var whitelistOnly by remember { mutableStateOf(graph.prefs.whitelistOnly) }
+    var overlayPosition by remember { mutableStateOf(graph.prefs.overlayPosition) }
     val snackbar = remember { SnackbarHostState() }
     var confirmClearKey by remember { mutableStateOf(false) }
 
@@ -208,6 +209,16 @@ fun AiSettingsScreen(onBack: () -> Unit) {
                             )
                         }
                         Switch(checked = captureOn, onCheckedChange = { captureOn = it; graph.prefs.wechatCaptureEnabled = it })
+                    }
+                    Text("待办建议的悬浮卡片放在：", style = MaterialTheme.typography.labelLarge, color = palette.ink)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("right" to "右下角", "left" to "左下角", "top" to "顶部").forEach { (value, label) ->
+                            FilterChip(
+                                selected = overlayPosition == value,
+                                onClick = { overlayPosition = value; graph.prefs.overlayPosition = value },
+                                label = { Text(label) },
+                            )
+                        }
                     }
                     Text("监听哪些应用的通知：", style = MaterialTheme.typography.labelLarge, color = palette.ink)
                     FlowRow(

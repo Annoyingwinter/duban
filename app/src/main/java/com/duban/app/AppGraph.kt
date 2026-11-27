@@ -37,7 +37,7 @@ class AppGraph(app: Application) {
             .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
     }
-    val tasks: TaskStore by lazy { TaskRepository(db.taskDao()) }
+    val tasks: TaskStore by lazy { TaskRepository(db.taskDao(), log = { diag.log("task", it) }) }
     val pending: PendingStore by lazy { RoomPendingStore(db.pendingDao()) }
     val conversations: ConversationStore by lazy { RoomConversationStore(db.conversationDao()) }
     val schedule: ScheduleStore by lazy { RoomScheduleStore(db.scheduleDao()) }
