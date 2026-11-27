@@ -3,6 +3,7 @@ package com.duban.app.diag
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Context
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
@@ -53,7 +54,7 @@ object PermissionAudit {
         if (!context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)) {
             out += "后台耗电仍受限制：系统可能在后台关掉督办，看板和采集随之停止"
         }
-        if (!context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) {
+        if (Build.VERSION.SDK_INT >= 31 && !context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) {
             out += "精确闹钟不可用：上课提醒可能晚几分钟"
         }
         if (graph.secrets.apiKey == null) {
@@ -61,6 +62,10 @@ object PermissionAudit {
         }
         if (!graph.prefs.wechatCaptureEnabled) out += "通知采集总开关是关的：不会处理任何聊天通知"
         if (graph.prefs.captureApps.isEmpty()) out += "没有勾选要读通知的应用：不会处理任何聊天通知"
+        com.duban.app.permission.VendorGuide.popup(com.duban.app.permission.Vendor.current())?.let {
+            if (!graph.prefs.popupConfirmed) out += "${it.title}还没确认开启：锁屏看板和悬浮卡片可能弹不出来"
+        }
+        if (!graph.prefs.honorStartupConfirmed) out += "${com.duban.app.permission.VendorGuide.startup(com.duban.app.permission.Vendor.current()).title}还没确认设置：督办可能被系统在后台关掉"
         if (graph.prefs.whitelistOnly) out += "提示：开着“只读白名单里的会话”，没勾的会话会被跳过"
         return out
     }

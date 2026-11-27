@@ -48,16 +48,19 @@ object ReminderAlarm {
         }
         val at = reminder.at.toEpochMilli()
         runCatching {
-            if (alarms.canScheduleExactAlarms()) {
+            if (canExact(alarms)) {
                 alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
             } else {
                 alarms.setWindow(AlarmManager.RTC_WAKEUP, at, 5 * 60_000L, pending)
             }
         }.onSuccess {
-            val exact = if (alarms.canScheduleExactAlarms()) "精确" else "非精确（可能晚几分钟）"
+            val exact = if (canExact(alarms)) "精确" else "非精确（可能晚几分钟）"
             context.graph.diag.log("remind", "已排下一个提醒：${reminder.title}，${java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm").format(reminder.at.atZone(ZoneId.systemDefault()))}，$exact")
         }.onFailure { context.graph.diag.log("remind", "排提醒失败：${it.brief()}") }
     }
+
+    /** Exact alarms need no permission before Android 12. */
+    private fun canExact(alarms: AlarmManager) = android.os.Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
 
     /** Arms the next reminder after [after], from what is stored now. */
     suspend fun rearm(context: Context, after: Instant = Instant.now()) {

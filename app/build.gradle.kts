@@ -11,14 +11,31 @@ android {
 
     defaultConfig {
         applicationId = "com.duban.app"
-        minSdk = 31
+        minSdk = 27
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 4
+        versionName = "0.4.0"
+    }
+
+    // Releases are signed with the same key as the builds already installed, so they update in place
+    // and nobody loses their tasks. Keep this keystore safe: without it, updates need a reinstall.
+    signingConfigs {
+        create("shared") {
+            storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
+    lint {
+        checkOnly += "NewApi"
+        abortOnError = true
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("shared")
             isMinifyEnabled = false
         }
     }

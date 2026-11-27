@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
@@ -47,7 +48,7 @@ import com.duban.app.ui.PillTone
 import com.duban.app.ui.StampButton
 import com.duban.app.ui.paperCard
 
-enum class PermissionId { NOTIFICATIONS, OVERLAY, BATTERY, NOTIFICATION_ACCESS, HONOR_STARTUP, LOCK_NOTIF_CONTENT }
+enum class PermissionId { NOTIFICATIONS, OVERLAY, BATTERY, NOTIFICATION_ACCESS, VENDOR_STARTUP, VENDOR_POPUP, LOCK_NOTIF_CONTENT }
 
 /** [selfReported] items cannot be detected by the app; the user ticks them off. */
 data class PermissionItem(
@@ -60,8 +61,9 @@ data class PermissionItem(
 )
 
 class PermissionChecker(private val context: Context, private val prefs: Prefs) {
+    private val vendor = Vendor.current()
 
-    fun items(): List<PermissionItem> = listOf(
+    fun items(): List<PermissionItem> = listOfNotNull(
         PermissionItem(
             PermissionId.NOTIFICATIONS, "通知",
             "常驻通知和上课/考试提醒都靠它。",
@@ -88,12 +90,12 @@ class PermissionChecker(private val context: Context, private val prefs: Prefs) 
             NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName),
             selfReported = false,
         ),
-        PermissionItem(
-            PermissionId.HONOR_STARTUP, "荣耀应用启动管理",
-            "这是督办几小时后自己消失的最常见原因：荣耀默认自动管理后台，会把它关掉并且不让它自启。",
-            "设置 → 应用 → 应用启动管理 → 督办：关闭自动管理，打开允许自启动、允许关联启动、允许后台活动。再到最近任务界面把督办卡片下拉上锁。",
-            prefs.honorStartupConfirmed, selfReported = true,
-        ),
+        VendorGuide.startup(vendor).let { step ->
+            PermissionItem(PermissionId.VENDOR_STARTUP, step.title, step.why, step.howTo, prefs.honorStartupConfirmed, selfReported = true)
+        },
+        VendorGuide.popup(vendor)?.let { step ->
+            PermissionItem(PermissionId.VENDOR_POPUP, step.title, step.why, step.howTo, prefs.popupConfirmed, selfReported = true)
+        },
         PermissionItem(
             PermissionId.LOCK_NOTIF_CONTENT, "锁屏显示通知内容",
             "这样锁屏上的常驻通知能直接看到下一件事，而不是“有一条通知”。",
@@ -104,7 +106,8 @@ class PermissionChecker(private val context: Context, private val prefs: Prefs) 
 
     fun setConfirmed(id: PermissionId, value: Boolean) {
         when (id) {
-            PermissionId.HONOR_STARTUP -> prefs.honorStartupConfirmed = value
+            PermissionId.VENDOR_STARTUP -> prefs.honorStartupConfirmed = value
+            PermissionId.VENDOR_POPUP -> prefs.popupConfirmed = value
             PermissionId.LOCK_NOTIF_CONTENT -> prefs.lockNotifConfirmed = value
             else -> Unit
         }
@@ -120,11 +123,23 @@ class PermissionChecker(private val context: Context, private val prefs: Prefs) 
             PermissionId.OVERLAY -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)
             PermissionId.BATTERY -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)
             PermissionId.NOTIFICATION_ACCESS -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-            PermissionId.HONOR_STARTUP -> details
+            PermissionId.VENDOR_STARTUP -> null
+            PermissionId.VENDOR_POPUP -> null
             PermissionId.LOCK_NOTIF_CONTENT -> Intent("android.settings.NOTIFICATION_SETTINGS")
         }
-        val launched = runCatching { context.startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
-        if (!launched) runCatching { context.startActivity(details.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        // Maker-specific pages differ between system versions: try each, then the app's own details page.
+        val candidates = when (id) {
+            PermissionId.VENDOR_STARTUP -> VendorGuide.startupIntents(context, vendor)
+            PermissionId.VENDOR_POPUP -> VendorGuide.popupIntents(context, vendor)
+            else -> listOfNotNull(target)
+        } + details
+        val opened = candidates.firstOrNull { intent ->
+            runCatching { context.startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        }
+        val shown = opened?.component?.className ?: opened?.action ?: "无"
+        context.applicationContext.let { app ->
+            (app as? com.duban.app.DubanApp)?.graph?.diag?.log("perm", "打开设置页：${id.name} → $shown（机型 ${vendor.name}，${Build.MANUFACTURER} ${Build.MODEL}，Android ${Build.VERSION.RELEASE}）")
+        }
     }
 }
 
@@ -194,7 +209,7 @@ fun PermissionGuideScreen(onboarding: Boolean, onClose: () -> Unit) {
                             text = if (item.granted && !item.selfReported) "查看设置" else "去开启",
                             onClick = {
                                 if (item.id == PermissionId.NOTIFICATIONS && !item.granted) {
-                                    askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else checker.open(item.id)
                                 } else {
                                     checker.open(item.id)
                                 }

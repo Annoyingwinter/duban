@@ -36,6 +36,10 @@ class Prefs(context: Context) {
         get() = sp.getString("overlay_position", "right") ?: "right"
         set(value) = sp.edit().putString("overlay_position", value).apply()
 
+    var popupConfirmed: Boolean
+        get() = sp.getBoolean("popup_confirmed", false)
+        set(value) = sp.edit().putBoolean("popup_confirmed", value).apply()
+
     var onboardingDone: Boolean
         get() = sp.getBoolean("onboarding_done", false)
         set(value) = sp.edit().putBoolean("onboarding_done", value).apply()

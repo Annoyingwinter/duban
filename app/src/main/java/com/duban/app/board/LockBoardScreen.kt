@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
@@ -85,9 +86,9 @@ fun LockBoardScreen(
         justDone = id to title
     }
 
-    Box(Modifier.fillMaxSize().background(Scrim).swipeUpToDismiss(onDismiss)) {
+    Box(Modifier.fillMaxSize().background(Scrim).swipeUpToDismiss(onDismiss), contentAlignment = Alignment.TopCenter) {
         Column(
-            Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 22.dp, vertical = 26.dp),
+            Modifier.fillMaxSize().widthIn(max = 560.dp).systemBarsPadding().padding(horizontal = 22.dp, vertical = 26.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.padding(horizontal = 4.dp)) {
