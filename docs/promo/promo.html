@@ -150,8 +150,8 @@
 
 <!-- 2: brand -->
 <section class="scene" id="s2">
-  <div class="center" style="top:330px"><div class="seal">督</div><div class="bigname">督办</div><div class="tag">替你记，替你催</div></div>
-  <div class="cap">试试<em>督办</em>：替你记，替你催。</div>
+  <div class="center" style="top:420px"><div class="seal">督</div><div class="bigname">督办</div></div>
+  <div class="cap">试试<em>督办</em>：<br>替你记，替你催。</div>
 </section>
 
 <!-- 3: a notification arrives, AI picks out the task -->
@@ -243,6 +243,8 @@
   const scene = document.getElementById("s" + m[1]);
   scene.classList.add("on");
   const second = m[2] === "b";
+  // "#s3b-clean": no subtitle box, for editors that add their own subtitles and voice from an SRT.
+  if (location.hash.includes("clean")) scene.querySelectorAll(".cap").forEach(el => { el.style.display = "none"; });
   scene.querySelectorAll(".b-only").forEach(el => { el.style.display = second ? "" : "none"; });
   if (second) {
     const key = scene.querySelector("#key"); if (key) key.classList.add("faded");
