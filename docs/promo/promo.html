@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>督办 宣传片画面</title>
+<style>
+  :root {
+    --paper: #F3ECDD; --card: #FBF7EE; --ink: #2B2620; --soft: #7A6F5F; --rule: #B9AD96; --seal: #C23B2A;
+    --serif: "Noto Serif SC", "STZhongsong", "SimSun", serif;
+    --brush: "STXingkai", "STKaiti", "KaiTi", serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; }
+  body {
+    font-family: var(--serif); color: var(--ink); position: relative;
+    background:
+      repeating-linear-gradient(0deg, transparent 0 59px, rgba(185,173,150,.30) 59px 60px),
+      radial-gradient(1200px 900px at 30% 20%, #F8F2E6 0%, var(--paper) 65%);
+  }
+  .margin { position: absolute; left: 70px; top: 0; bottom: 0; width: 3px; background: rgba(194,59,42,.2); }
+  .scene { display: none; position: absolute; inset: 0; }
+  .scene.on { display: block; }
+
+  /* Subtitles: inside the safe area, clear of Douyin's bottom bar and right-side buttons. */
+  .cap {
+    position: absolute; left: 90px; width: 820px; top: 1350px; padding: 26px 34px;
+    background: var(--card); border-radius: 14px; outline: 3px dashed var(--rule); outline-offset: -10px;
+    font-size: 50px; line-height: 1.45; font-weight: 700; box-shadow: 0 14px 0 rgba(43,38,32,.08);
+  }
+  .cap em { font-style: normal; color: var(--seal); }
+
+  .phone {
+    position: absolute; left: 170px; top: 120px; width: 700px; height: 1150px; border-radius: 70px;
+    background: #1C1712; padding: 18px; box-shadow: 0 30px 60px rgba(43,38,32,.28), 0 0 0 3px #3A322A inset;
+  }
+  .screen { width: 100%; height: 100%; border-radius: 54px; overflow: hidden; position: relative; }
+  .chat { background: #EDEDED; padding: 110px 28px 0; }
+  .chat .bar {
+    position: absolute; left: 0; right: 0; top: 0; height: 96px; background: #F7F7F7; border-bottom: 2px solid #ddd;
+    display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 700; color: #222;
+  }
+  .msg { display: flex; gap: 16px; margin: 18px 0; align-items: flex-start; }
+  .ava { width: 66px; height: 66px; border-radius: 10px; flex: none; }
+  .bub { background: #fff; border-radius: 12px; padding: 16px 20px; font-size: 30px; line-height: 1.4; max-width: 480px; color: #222; }
+  .who { font-size: 22px; color: #999; margin-bottom: 4px; }
+  .faded { opacity: .35; }
+
+  .wall { background: linear-gradient(160deg, #2E3B4A 0%, #3E4B52 45%, #6B5A48 100%); padding: 70px 34px 0; }
+  .wall::before { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,.30); }
+  .wall > * { position: relative; }
+  .clock { color: #FBF7EE; font-size: 120px; line-height: 1; }
+  .date { color: #E2D8C4; font-size: 30px; margin: 12px 0 8px; }
+  .examline { color: #FFB4A9; font-size: 30px; font-weight: 700; margin-bottom: 26px; }
+  .pcard {
+    background: var(--card); border-radius: 14px; padding: 22px 24px; margin-bottom: 18px;
+    outline: 2.5px dashed var(--rule); outline-offset: -8px;
+  }
+  .label { color: var(--seal); font-size: 24px; letter-spacing: 6px; display: flex; align-items: center; gap: 12px; }
+  .label::after { content: ""; flex: 1; border-top: 2px dashed var(--rule); }
+  .ptitle { font-size: 42px; font-weight: 700; margin-top: 6px; }
+  .pmeta { font-size: 26px; color: var(--soft); margin-top: 4px; }
+  .pmeta.red { color: var(--seal); }
+  .row { display: flex; align-items: center; gap: 14px; font-size: 32px; margin-top: 12px; }
+  .ring { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--rule); }
+  .btn { display: inline-block; font-size: 26px; padding: 8px 20px; border-radius: 6px; border: 3px solid var(--seal); color: var(--seal); margin: 14px 12px 0 0; }
+  .btn.fill { background: var(--seal); color: var(--card); }
+
+  .banner {
+    position: absolute; left: 22px; right: 22px; top: 118px; background: rgba(250,250,250,.97); border-radius: 26px;
+    padding: 22px 26px; box-shadow: 0 12px 30px rgba(0,0,0,.25); font-size: 28px; color: #222; z-index: 5;
+  }
+  .banner .app { display: flex; align-items: center; gap: 12px; color: #666; font-size: 24px; margin-bottom: 8px; }
+  .banner .dot { width: 34px; height: 34px; border-radius: 8px; background: #3BB549; }
+  .banner b { font-size: 30px; }
+  .hl { position: relative; }
+  .hl.ring2::after {
+    content: ""; position: absolute; left: -14px; right: -14px; top: -10px; bottom: -10px;
+    border: 5px solid var(--seal); border-radius: 50%; transform: rotate(-2deg);
+  }
+  .tagai {
+    position: absolute; z-index: 6; left: 300px; top: 470px; background: var(--seal); color: var(--card);
+    font-size: 34px; font-weight: 700; padding: 12px 22px; border-radius: 10px; transform: rotate(-4deg);
+    box-shadow: 0 10px 20px rgba(120,30,20,.3);
+  }
+
+  .float {
+    position: absolute; z-index: 6; right: 26px; bottom: 150px; width: 560px; background: var(--card); border-radius: 18px;
+    padding: 26px 28px 18px; box-shadow: 0 20px 44px rgba(0,0,0,.35); outline: 2.5px dashed var(--rule); outline-offset: -9px;
+  }
+  .float .ask { font-size: 26px; color: var(--seal); display: flex; justify-content: space-between; }
+  .float .ask span:last-child { color: var(--soft); }
+  .float .t { font-size: 38px; font-weight: 700; margin-top: 8px; }
+  .float .m { font-size: 26px; color: var(--soft); margin-top: 4px; }
+  .float .acts { display: flex; justify-content: flex-end; gap: 34px; margin-top: 16px; font-size: 30px; }
+  .float .yes { color: var(--seal); font-weight: 700; position: relative; }
+  .float .yes.pressed { background: rgba(194,59,42,.14); border-radius: 10px; padding: 0 10px; margin: 0 -10px; }
+  .finger { position: absolute; z-index: 7; width: 90px; height: 90px; border-radius: 50%; background: rgba(43,38,32,.28); border: 5px solid rgba(255,255,255,.9); }
+
+  .stamp {
+    position: absolute; z-index: 8; font-family: var(--brush); color: var(--seal); border: 10px solid var(--seal);
+    border-radius: 24px; padding: 6px 34px; font-size: 130px; transform: rotate(-12deg); background: rgba(251,247,238,.6);
+    box-shadow: 0 0 0 6px rgba(251,247,238,.6);
+  }
+
+  .center { position: absolute; left: 0; right: 0; text-align: center; }
+  .seal {
+    width: 300px; height: 300px; border-radius: 40px; background: var(--seal); color: var(--card); margin: 0 auto;
+    display: flex; align-items: center; justify-content: center; font-size: 210px; font-weight: 900;
+    transform: rotate(-5deg); box-shadow: 0 16px 0 rgba(120,30,20,.18);
+  }
+  .bigname { font-size: 220px; font-weight: 900; letter-spacing: 30px; margin-top: 60px; }
+  .tag { font-family: var(--brush); font-size: 110px; color: var(--seal); margin-top: 30px; letter-spacing: 10px; }
+
+  .days { background: var(--paper); padding: 80px 30px 0; }
+  .days h3 { font-size: 34px; color: var(--seal); letter-spacing: 4px; margin-bottom: 18px; }
+  .day { background: var(--card); border-radius: 12px; padding: 18px 22px; margin-bottom: 16px; outline: 2px dashed var(--rule); outline-offset: -7px; }
+  .day .d { color: var(--seal); font-size: 28px; font-weight: 700; }
+  .day .c { font-size: 30px; margin-top: 8px; }
+  .day .c span { color: var(--soft); margin-right: 14px; font-size: 26px; }
+
+  .badges { position: absolute; left: 90px; right: 90px; top: 260px; display: flex; flex-direction: column; gap: 46px; }
+  .badge {
+    display: flex; align-items: center; gap: 34px; background: var(--card); border-radius: 18px; padding: 34px 40px;
+    outline: 3px dashed var(--rule); outline-offset: -11px; font-size: 56px; font-weight: 700;
+  }
+  .badge .ic { width: 110px; height: 110px; border-radius: 22px; background: var(--seal); color: var(--card); display: flex; align-items: center; justify-content: center; font-size: 66px; flex: none; }
+  .badge small { display: block; font-size: 32px; color: var(--soft); font-weight: 400; margin-top: 6px; }
+  .url { position: absolute; left: 90px; right: 90px; top: 1060px; text-align: center; font-size: 40px; color: var(--soft); }
+  .url b { display: block; color: var(--ink); font-size: 50px; margin-top: 12px; letter-spacing: 1px; }
+</style>
+</head>
+<body>
+<div class="margin"></div>
+
+<!-- 1: the message that got buried -->
+<section class="scene" id="s1">
+  <div class="phone"><div class="screen chat">
+    <div class="bar">班级群（214）</div>
+    <div class="msg"><div class="ava" style="background:#9FC3E7"></div><div><div class="who">王同学</div><div class="bub">有人一起去食堂吗</div></div></div>
+    <div class="msg"><div class="ava" style="background:#F0B27A"></div><div><div class="who">李同学</div><div class="bub">哈哈哈哈哈哈</div></div></div>
+    <div class="msg"><div class="ava" style="background:#C39BD3"></div><div><div class="who">张老师</div><div class="bub" id="key">【通知】周五 18:00 前提交选课确认表，逾期不再补录。</div></div></div>
+    <div class="msg"><div class="ava" style="background:#82E0AA"></div><div><div class="who">赵同学</div><div class="bub">[表情]</div></div></div>
+    <div class="msg"><div class="ava" style="background:#9FC3E7"></div><div><div class="who">王同学</div><div class="bub">今晚开黑吗 5 缺 1</div></div></div>
+    <div class="msg"><div class="ava" style="background:#F7DC6F"></div><div><div class="who">陈同学</div><div class="bub">+1 +1</div></div></div>
+    <div class="msg"><div class="ava" style="background:#F0B27A"></div><div><div class="who">李同学</div><div class="bub">[图片]</div></div></div>
+  </div></div>
+  <div class="stamp b-only" style="left:250px;top:620px">又忘了！</div>
+  <div class="cap">群消息一刷就没，<br><em>作业又忘交了？</em></div>
+</section>
+
+<!-- 2: brand -->
+<section class="scene" id="s2">
+  <div class="center" style="top:330px"><div class="seal">督</div><div class="bigname">督办</div><div class="tag">替你记，替你催</div></div>
+  <div class="cap">试试<em>督办</em>：替你记，替你催。</div>
+</section>
+
+<!-- 3: a notification arrives, AI picks out the task -->
+<section class="scene" id="s3">
+  <div class="phone"><div class="screen chat">
+    <div class="banner">
+      <div class="app"><span class="dot"></span>微信 · 现在</div>
+      <b>班级群</b><br>张老师：<span class="hl" id="hl3">周五 18:00 前提交选课确认表</span>，逾期不再补录。
+    </div>
+    <div class="bar">班级群（214）</div>
+    <div class="msg faded"><div class="ava" style="background:#9FC3E7"></div><div><div class="bub">有人一起去食堂吗</div></div></div>
+    <div class="msg faded"><div class="ava" style="background:#F0B27A"></div><div><div class="bub">哈哈哈哈哈哈</div></div></div>
+    <div class="msg faded"><div class="ava" style="background:#82E0AA"></div><div><div class="bub">[表情]</div></div></div>
+    <div class="msg faded"><div class="ava" style="background:#9FC3E7"></div><div><div class="bub">今晚开黑吗 5 缺 1</div></div></div>
+    <div class="msg faded"><div class="ava" style="background:#F7DC6F"></div><div><div class="bub">+1 +1</div></div></div>
+    <div class="msg faded"><div class="ava" style="background:#F0B27A"></div><div><div class="bub">[图片]</div></div></div>
+    <div class="msg faded"><div class="ava" style="background:#C39BD3"></div><div><div class="bub">收到</div></div></div>
+  </div></div>
+  <div class="tagai b-only">AI：这是要你做的事</div>
+  <div class="cap">微信、QQ 一来通知，<br>它自动看出<em>哪些要你做</em>。</div>
+</section>
+
+<!-- 4: one tap to keep it -->
+<section class="scene" id="s4">
+  <div class="phone"><div class="screen chat">
+    <div class="bar">班级群（214）</div>
+    <div class="msg faded"><div class="ava" style="background:#C39BD3"></div><div><div class="bub">【通知】周五 18:00 前提交选课确认表</div></div></div>
+    <div class="msg faded"><div class="ava" style="background:#82E0AA"></div><div><div class="bub">[表情]</div></div></div>
+    <div class="msg faded"><div class="ava" style="background:#9FC3E7"></div><div><div class="bub">今晚开黑吗 5 缺 1</div></div></div>
+    <div class="msg faded"><div class="ava" style="background:#F7DC6F"></div><div><div class="bub">+1 +1</div></div></div>
+    <div class="msg faded"><div class="ava" style="background:#F0B27A"></div><div><div class="bub">[图片]</div></div></div>
+    <div class="msg faded"><div class="ava" style="background:#C39BD3"></div><div><div class="bub">收到</div></div></div>
+    <div class="float">
+      <div class="ask"><span>督办 · 要加入待办吗？</span><span>来自 班级群</span></div>
+      <div class="t">提交选课确认表</div>
+      <div class="m">周五 18:00 截止 · 约30分钟</div>
+      <div class="acts"><span style="color:var(--soft)">稍后</span><span>✗ 不用</span><span class="yes" id="yes4">✓ 加入待办</span></div>
+    </div>
+  </div></div>
+  <div class="finger b-only" style="left:700px;top:1010px"></div>
+  <div class="stamp b-only" style="left:300px;top:430px;font-size:110px">已记下</div>
+  <div class="cap">弹个小卡片问你，<br><em>点一下</em>，就记下了。</div>
+</section>
+
+<!-- 5: lock screen board -->
+<section class="scene" id="s5">
+  <div class="phone"><div class="screen wall">
+    <div class="clock">08:12</div>
+    <div class="date">星期四 · 12月4日</div>
+    <div class="examline">线性代数考试 · 还有 9 天</div>
+    <div class="pcard"><div class="label">下一节课</div><div class="ptitle">高等数学 · 逸夫楼302</div><div class="pmeta red">08:30 开始，还有 18 分钟</div></div>
+    <div class="pcard"><div class="label">下一件</div><div class="ptitle">提交选课确认表</div><div class="pmeta">周五 18:00 截止 · 约30分钟</div>
+      <span class="btn fill">长按完成</span><span class="btn">打开督办</span></div>
+    <div class="pcard"><div class="label">待完成</div>
+      <div class="row"><span class="ring"></span>填社团问卷</div><div class="row"><span class="ring"></span>交班费</div></div>
+  </div></div>
+  <div class="cap">挂在<em>锁屏</em>上，亮屏就看见，<br>课和考试倒计时也在。</div>
+</section>
+
+<!-- 6: timetable by date, reminder -->
+<section class="scene" id="s6">
+  <div class="phone"><div class="screen days">
+    <h3>接下来 7 天 · 第 14 周</h3>
+    <div class="day"><div class="d">12月4日 · 今天</div><div class="c"><span>08:30-10:05</span>高等数学 · 逸夫楼302</div><div class="c"><span>14:00-15:35</span>大学物理 · 三教201</div></div>
+    <div class="day"><div class="d">12月5日 · 明天</div><div class="c"><span>10:05-11:40</span>线性代数 · 一教105</div></div>
+    <div class="day"><div class="d">12月7日 · 周日</div><div class="c"><span>19:00-20:35</span>形势与政策 · 逸夫楼101</div></div>
+    <div class="banner b-only" style="top:auto;bottom:40px">
+      <div class="app"><span class="dot" style="background:var(--seal)"></span>督办 · 现在</div>
+      <b>15 分钟后上课：高等数学</b><br>08:30 开始 · 逸夫楼302
+    </div>
+  </div></div>
+  <div class="cap">教务课表<em>一键导入</em>，<br>上课前 15 分钟准时提醒。</div>
+</section>
+
+<!-- 7: trust and where to get it -->
+<section class="scene" id="s7">
+  <div class="badges">
+    <div class="badge"><div class="ic">锁</div><div>数据只在你手机里<small>没有账号，没有服务器</small></div></div>
+    <div class="badge"><div class="ic">开</div><div>完全开源<small>MIT 许可证，代码都能看</small></div></div>
+    <div class="badge"><div class="ic">免</div><div>免费下载<small>安卓 8.1 及以上</small></div></div>
+  </div>
+  <div class="url">GitHub 搜索<b>Annoyingwinter/duban</b></div>
+  <div class="cap">数据只在你手机里，<br><em>完全开源，免费下载！</em></div>
+</section>
+
+<script>
+  // URL hash "#s3b" shows scene 3 in its second state; "#s3a" or "#s3" the first.
+  const m = location.hash.match(/s(\d)([ab]?)/) || [null, "1", "a"];
+  const scene = document.getElementById("s" + m[1]);
+  scene.classList.add("on");
+  const second = m[2] === "b";
+  scene.querySelectorAll(".b-only").forEach(el => { el.style.display = second ? "" : "none"; });
+  if (second) {
+    const key = scene.querySelector("#key"); if (key) key.classList.add("faded");
+    const hl = scene.querySelector("#hl3"); if (hl) hl.classList.add("ring2");
+    const yes = scene.querySelector("#yes4"); if (yes) yes.classList.add("pressed");
+  }
+</script>
+</body>
+</html>
