@@ -146,10 +146,31 @@ object SuggestionOverlay {
         header.addView(counter)
         card.addView(header)
 
-        card.addView(text(context, item.title, 17f, ink, bold = true).apply { maxLines = 2 })
+        card.addView(text(context, item.title, 17f, ink, bold = true).apply {
+            maxLines = 2
+            setPadding(0, dp(context, 4), 0, 0)
+        })
+
         val due = item.dueAt?.let { DueText.format(it, Instant.now(), ZoneId.systemDefault()) }
-        val detail = listOfNotNull(due, item.estimateMinutes?.let(DueText::estimate), "来自 ${item.origin}").joinToString(" · ")
-        card.addView(text(context, detail, 13f, soft).apply { maxLines = 2 })
+        if (due != null) {
+            val timeLine = listOfNotNull("时间：$due", item.estimateMinutes?.let(DueText::estimate)).joinToString(" · ")
+            card.addView(text(context, timeLine, 14f, seal, bold = true).apply {
+                maxLines = 1
+                setPadding(0, dp(context, 3), 0, 0)
+            })
+        } else {
+            item.estimateMinutes?.let { est ->
+                card.addView(text(context, DueText.estimate(est), 13f, soft).apply {
+                    maxLines = 1
+                    setPadding(0, dp(context, 2), 0, 0)
+                })
+            }
+        }
+
+        card.addView(text(context, "来自 ${item.origin}", 12f, soft).apply {
+            maxLines = 1
+            setPadding(0, dp(context, 2), 0, 0)
+        })
 
         val buttons = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL

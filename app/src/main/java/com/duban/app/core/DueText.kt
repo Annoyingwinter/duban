@@ -1,5 +1,6 @@
 package com.duban.app.core
 
+import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
@@ -7,31 +8,40 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
-import java.time.DayOfWeek
 
 object DueText {
     private val time = DateTimeFormatter.ofPattern("HH:mm")
+    private val endOfDay: LocalTime = LocalTime.of(23, 59)
     private val weekdays = arrayOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
     fun format(dueAt: Instant, now: Instant, zone: ZoneId): String {
+        val due = dueAt.atZone(zone)
+        val today = now.atZone(zone).toLocalDate()
+        val clock = time.format(due)
+        val isDateOnly = due.toLocalTime() == endOfDay
+
         if (!dueAt.isAfter(now)) {
             val minutes = Duration.between(dueAt, now).toMinutes()
-            return when {
-                minutes < 1 -> "刚过期"
-                minutes < 60 -> "已过期 $minutes 分钟"
-                minutes < 60 * 24 -> "已过期 ${minutes / 60} 小时"
-                else -> "已过期 ${minutes / (60 * 24)} 天"
+            val elapsed = when {
+                minutes < 1 -> "刚过"
+                minutes < 60 -> "已过 ${minutes} 分钟"
+                minutes < 60 * 24 -> "已过 ${minutes / 60} 小时"
+                else -> "已过 ${minutes / (60 * 24)} 天"
             }
+            val datePrefix = if (due.toLocalDate() == today) "今天 $clock" else "${due.monthValue}月${due.dayOfMonth}日 $clock"
+            return "$datePrefix · $elapsed"
         }
-        val due = dueAt.atZone(zone)
+
         // Day words follow the calendar, not elapsed hours: 00:30 tonight is already "明天".
-        val days = ChronoUnit.DAYS.between(now.atZone(zone).toLocalDate(), due.toLocalDate())
-        val clock = time.format(due)
+        val days = ChronoUnit.DAYS.between(today, due.toLocalDate())
         return when {
-            days == 0L -> "今天 $clock 截止"
-            days == 1L -> "明天 $clock 截止"
-            days <= 6L -> "${weekdays[due.dayOfWeek.value - 1]} $clock 截止"
-            else -> "${due.monthValue}月${due.dayOfMonth}日截止"
+            days == 0L -> if (isDateOnly) "今天 23:59 截止" else "今天 $clock"
+            days == 1L -> if (isDateOnly) "明天 23:59 截止" else "明天 $clock"
+            days <= 6L -> {
+                val wd = weekdays[due.dayOfWeek.value - 1]
+                if (isDateOnly) "$wd 23:59 截止" else "$wd $clock"
+            }
+            else -> if (isDateOnly) "${due.monthValue}月${due.dayOfMonth}日截止" else "${due.monthValue}月${due.dayOfMonth}日 $clock"
         }
     }
 

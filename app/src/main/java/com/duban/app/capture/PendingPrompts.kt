@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import com.duban.app.MainActivity
 import com.duban.app.R
@@ -17,6 +19,7 @@ import com.duban.app.graph
 import androidx.core.app.NotificationManagerCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -34,8 +37,18 @@ object PendingPrompts {
     const val EXTRA_ID = "pending_id"
 
     private val shown = mutableSetOf<Long>()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     fun notificationId(pendingId: Long): Int = ID_BASE + (pendingId % 1_000_000).toInt()
+
+    /** Safe from any thread: syncs prompts right away even if BoardService is temporarily restarting. */
+    fun syncNow(context: Context) {
+        val app = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            val items = runCatching { app.graph.pending.observePending().first() }.getOrNull() ?: return@launch
+            mainHandler.post { sync(app, items) }
+        }
+    }
 
     /** Posts prompts for new suggestions and withdraws those already answered (in the app or on another prompt). */
     @Synchronized

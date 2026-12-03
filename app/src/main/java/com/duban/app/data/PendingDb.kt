@@ -73,6 +73,9 @@ interface PendingDao {
     @Query("DELETE FROM pending_items WHERE state != 'PENDING' AND resolvedAt < :cutoff")
     suspend fun purgeResolvedBefore(cutoff: Long)
 
+    @Query("SELECT originalText FROM pending_items WHERE createdAt >= :cutoff AND originalText != ''")
+    suspend fun originalTextsSince(cutoff: Long): List<String>
+
     @Query("UPDATE pending_items SET originalText = '' WHERE originalText != '' AND createdAt < :cutoff")
     suspend fun scrubOriginalTextBefore(cutoff: Long)
 
@@ -166,6 +169,8 @@ class RoomPendingStore(private val dao: PendingDao, private val clock: () -> Ins
     }
 
     override suspend fun clearAll() = dao.clearAll()
+
+    override suspend fun originalTextsSince(cutoff: Instant): List<String> = dao.originalTextsSince(cutoff.toEpochMilli())
 }
 
 class RoomConversationStore(private val dao: ConversationDao) : ConversationStore {

@@ -12,11 +12,14 @@ import com.duban.app.core.ScheduleItem
 import com.duban.app.core.ScheduleSnapshot
 import com.duban.app.core.Task
 import com.duban.app.core.TaskOrder
+import com.duban.app.core.TaskSplitter
 import com.duban.app.data.PendingItem
 import com.duban.app.data.PendingStore
 import com.duban.app.data.TaskStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -73,12 +76,48 @@ class HomeViewModel(
         pendingStore.observePending().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Stored at once as typed; when a key is set the model then fills in what the sentence implies. */
+    /** What the quick-add box did with a paste that held several tasks, for the screen to report. */
+    sealed class AddEvent {
+        data object Splitting : AddEvent()
+        data class Split(val ids: List<Long>) : AddEvent()
+    }
+
+    private val _addEvents = MutableSharedFlow<AddEvent>(extraBufferCapacity = 4)
+    val addEvents: SharedFlow<AddEvent> = _addEvents
+
+    /**
+     * A pasted checklist is split into separate tasks on the phone; a long sentence with several clauses
+     * is split by the model; anything else is stored as one task, as typed.
+     */
     fun quickAdd(raw: String, choice: QuickDueChoice, customDue: Instant? = null) {
         viewModelScope.launch {
-            val id = store.add(raw, customDue ?: QuickDue.resolve(choice, clock(), zone))
+            val now = clock()
+            val picked = customDue ?: QuickDue.resolve(choice, now, zone)
+            TaskSplitter.split(raw, now, zone)?.let { tasks ->
+                addAll(tasks.map { NewTask(it.title, it.dueAt ?: picked, null, it.note) })
+                return@launch
+            }
+            if (hasApiKey() && TaskSplitter.looksLong(raw)) {
+                _addEvents.emit(AddEvent.Splitting)
+                capture.splitText(raw)?.let { items ->
+                    addAll(items.map { NewTask(it.title, it.dueAt ?: picked, it.estimateMinutes, "") })
+                    return@launch
+                }
+            }
+            val id = store.add(raw, picked)
             if (id != null && hasApiKey()) capture.refine(id, raw)
         }
     }
+
+    private data class NewTask(val title: String, val dueAt: Instant?, val estimateMinutes: Int?, val note: String)
+
+    // New tasks go to the top, so add them last-first to keep the paste's own order.
+    private suspend fun addAll(tasks: List<NewTask>) {
+        val ids = tasks.asReversed().mapNotNull { store.add(it.title, it.dueAt, it.estimateMinutes, it.note) }.asReversed()
+        _addEvents.emit(AddEvent.Split(ids))
+    }
+
+    fun undoSplit(ids: List<Long>) = viewModelScope.launch { ids.forEach { store.delete(it) } }
 
     fun acceptPending(id: Long) = capture.accept(id)
     fun acceptEditedPending(id: Long, title: String, dueAt: Instant?) = capture.acceptEdited(id, title, dueAt)

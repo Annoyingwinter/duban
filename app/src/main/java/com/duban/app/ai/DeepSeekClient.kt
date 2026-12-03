@@ -36,7 +36,16 @@ class DeepSeekClient(private val key: () -> String?, private val log: (String) -
                 return@withContext AiResult.Failed("没有填写 API key")
             }
             val startedAt = System.currentTimeMillis()
-            fun seconds() = (System.currentTimeMillis() - startedAt) / 1000
+            fun elapsedText(): String {
+                val ms = System.currentTimeMillis() - startedAt
+                return if (ms < 10_000) String.format("%.1f 秒", ms / 1000.0) else "${ms / 1000} 秒"
+            }
+
+            // Short text requests (chat notifications / quick-add) should fail fast rather than hanging 2 minutes.
+            val isQuickText = images.isEmpty() && user.length < 4_000
+            val connectMs = if (isQuickText) 8_000 else 15_000
+            val readMs = if (isQuickText) 20_000 else 90_000
+            val maxTokens = if (isQuickText) 512 else 4096
 
             val userContent: Any = if (images.isEmpty()) user else JSONArray().apply {
                 put(JSONObject().put("type", "text").put("text", user))
@@ -48,18 +57,21 @@ class DeepSeekClient(private val key: () -> String?, private val log: (String) -
             val body = JSONObject()
                 .put("model", MODEL)
                 .put("stream", false)
-                .put("max_tokens", 4096)
+                .put("max_tokens", maxTokens)
                 .put("messages", JSONArray()
                     .put(JSONObject().put("role", "system").put("content", system))
                     .put(JSONObject().put("role", "user").put("content", userContent)))
             if (jsonReply) body.put("response_format", JSONObject().put("type", "json_object"))
+            // deepseek-flash thinks before answering by default (effort high): many seconds of reasoning per
+            // request, and the reasoning also eats into max_tokens. Pulling a task out of a message needs none.
+            body.put("thinking", JSONObject().put("type", "disabled"))
 
             var connection: HttpURLConnection? = null
             try {
                 connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
-                    connectTimeout = 15_000
-                    readTimeout = 120_000
+                    connectTimeout = connectMs
+                    readTimeout = readMs
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("Authorization", "Bearer $apiKey")
@@ -72,13 +84,13 @@ class DeepSeekClient(private val key: () -> String?, private val log: (String) -
                             ?.let { JSONObject(it).optJSONObject("error")?.optString("message") }
                             ?.trim()?.take(80)
                     }.getOrNull()
-                    log("模型请求失败：${describe(code, detail)}，用时 ${seconds()} 秒，${images.size} 张图")
+                    log("模型请求失败：${describe(code, detail)}，用时 ${elapsedText()}，${images.size} 张图")
                     return@withContext AiResult.Failed(describe(code, detail))
                 }
                 val reply = connection.inputStream.bufferedReader().use { it.readText() }
                 val content = JSONObject(reply).getJSONArray("choices").getJSONObject(0)
                     .getJSONObject("message").optString("content")
-                log("模型请求成功，用时 ${seconds()} 秒，${images.size} 张图" + if (content.isBlank()) "，但返回为空" else "")
+                log("模型请求成功，用时 ${elapsedText()}，${images.size} 张图" + if (content.isBlank()) "，但返回为空" else "")
                 // In JSON mode the API may return only spaces when the model's output was not JSON.
                 if (content.isBlank()) AiResult.Failed("模型返回为空") else AiResult.Ok(content)
             } catch (e: Exception) {
@@ -88,7 +100,7 @@ class DeepSeekClient(private val key: () -> String?, private val log: (String) -
                     is javax.net.ssl.SSLException -> "安全连接失败（网络被拦截或手机时间不对）"
                     else -> e.brief()
                 }
-                log("模型请求出错：$reason，用时 ${seconds()} 秒")
+                log("模型请求出错：$reason，用时 ${elapsedText()}")
                 AiResult.Failed("网络错误：$reason")
             } finally {
                 connection?.disconnect()

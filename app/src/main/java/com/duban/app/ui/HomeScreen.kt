@@ -53,6 +53,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -108,6 +112,25 @@ fun HomeScreen(
     var confirmIgnoreAllPending by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        vm.addEvents.collect { event ->
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                when (event) {
+                    HomeViewModel.AddEvent.Splitting ->
+                        snackbarHostState.showSnackbar("内容比较长，正在拆成几件事…", duration = SnackbarDuration.Short)
+                    is HomeViewModel.AddEvent.Split -> {
+                        val result = snackbarHostState.showSnackbar(
+                            message = "已拆成 ${event.ids.size} 条待办",
+                            actionLabel = "撤销",
+                            duration = SnackbarDuration.Long,
+                        )
+                        if (result == SnackbarResult.ActionPerformed) vm.undoSplit(event.ids)
+                    }
+                }
+            }
+        }
+    }
     val listState = rememberLazyListState()
 
     // Drag-and-drop state for open tasks ("待完成")
@@ -262,11 +285,38 @@ fun HomeScreen(
             return@Scaffold
         }
 
+        // Two pages side by side: what is left to do, and what is done. Swipe or tap a tab to switch.
+        val pagerState = rememberPagerState(pageCount = { 2 })
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            HomeTabs(
+                current = pagerState.currentPage,
+                todoCount = displayedTodo.size,
+                doneCount = sections.totalDoneCount,
+                onSelect = { page -> scope.launch { pagerState.animateScrollToPage(page) } },
+            )
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.weight(1f),
+                beyondViewportPageCount = 1,
+                // While a task is being dragged to reorder, a sideways wobble must not flip the page.
+                userScrollEnabled = draggingId == null,
+            ) { page ->
+                if (page == 1) {
+                    DonePage(
+                        done = sections.done,
+                        total = sections.totalDoneCount,
+                        now = state.now,
+                        zone = vm.zone,
+                        onToggle = { onToggleTask(it) },
+                        onOpen = { onOpenTask(it.id) },
+                        onClear = { confirmClearDone = true },
+                    )
+                    return@HorizontalPager
+                }
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
                 .onGloballyPositioned { coords ->
                     val bounds = coords.boundsInRoot()
                     listTopRootY = bounds.top
@@ -418,47 +468,12 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text("待办都完成了", style = MaterialTheme.typography.titleMedium, color = palette.ink)
-                        Text("有新安排在下方随手记一句，也可以展开下方查看已完成事项。", style = MaterialTheme.typography.bodySmall, color = palette.inkSoft)
+                        Text("有新安排在下方随手记一句；往左滑可以看已完成的事。", style = MaterialTheme.typography.bodySmall, color = palette.inkSoft)
                     }
                 }
             }
 
-            if (sections.done.isNotEmpty()) {
-                item(key = "done-header") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(onClick = { showDone = !showDone }) {
-                            Text(
-                                if (showDone) "▾ 收起已完成（${sections.totalDoneCount}）" else "▸ 已完成 ${sections.totalDoneCount} 件",
-                                color = palette.inkSoft,
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                        if (showDone) {
-                            TextButton(onClick = { confirmClearDone = true }) {
-                                Text("清空已完成", color = palette.warn, fontSize = 13.sp)
-                            }
-                        }
-                    }
-                }
-                if (showDone) {
-                    items(sections.done, key = { it.id }) { task ->
-                        TaskRow(
-                            task = task,
-                            now = state.now,
-                            zone = vm.zone,
-                            isTopNext = false,
-                            isRefining = false,
-                            isDragging = false,
-                            canDrag = false,
-                            onToggle = { onToggleTask(task) },
-                            onOpen = { onOpenTask(task.id) },
-                            modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
-                        )
-                    }
-                }
+        }
             }
         }
     }
@@ -802,6 +817,88 @@ private fun QuickAddBar(vm: HomeViewModel) {
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeTabs(current: Int, todoCount: Int, doneCount: Int, onSelect: (Int) -> Unit) {
+    val palette = LocalPalette.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
+        listOf("待完成 $todoCount", "已完成 $doneCount").forEachIndexed { index, label ->
+            val active = index == current
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { onSelect(index) }
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    label,
+                    fontSize = 15.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (active) palette.seal else palette.inkSoft,
+                )
+                Box(
+                    Modifier
+                        .padding(top = 6.dp)
+                        .size(width = 36.dp, height = 3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (active) palette.seal else androidx.compose.ui.graphics.Color.Transparent),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DonePage(
+    done: List<Task>,
+    total: Int,
+    now: Instant,
+    zone: ZoneId,
+    onToggle: (Task) -> Unit,
+    onOpen: (Task) -> Unit,
+    onClear: () -> Unit,
+) {
+    val palette = LocalPalette.current
+    if (done.isEmpty()) {
+        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text("还没有完成的事。在左边勾掉一件，它就会出现在这里。", color = palette.inkSoft, fontSize = 14.sp)
+        }
+        return
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        item(key = "done-header") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (total > done.size) "最近完成的 ${done.size} 件（共 $total 件）" else "已完成 $total 件",
+                    color = palette.inkSoft,
+                    fontSize = 13.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onClear) { Text("清空已完成", color = palette.warn, fontSize = 13.sp) }
+            }
+        }
+        items(done, key = { it.id }) { task ->
+            TaskRow(
+                task = task,
+                now = now,
+                zone = zone,
+                isTopNext = false,
+                isRefining = false,
+                isDragging = false,
+                canDrag = false,
+                onToggle = { onToggle(task) },
+                onOpen = { onOpen(task) },
+                modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
+            )
         }
     }
 }

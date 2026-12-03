@@ -1,5 +1,6 @@
 package com.duban.app.board
 
+import android.app.ActivityOptions
 import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
@@ -174,13 +175,40 @@ class BoardService : LifecycleService() {
             LockBoardPolicy.onScreenOff(enabled, overlay, showing)
         }
         graph.diag.log(TAG, "$label -> $decision")
-        if (decision == Decision.LAUNCH) launchBoard()
+        screenIsOn = screenOn
+        pendingLaunch?.cancel()
+        if (decision != Decision.LAUNCH) return
+        if (screenOn) {
+            launchBoard()
+            return
+        }
+        // Many phones lock a few seconds after the screen goes off. Bringing the board up before that
+        // means a quick wake finds it over the unlocked phone; wait until the lock is really on.
+        pendingLaunch = lifecycleScope.launch {
+            val keyguard = getSystemService(KeyguardManager::class.java)
+            repeat(50) {
+                if (screenIsOn) return@launch
+                if (keyguard.isKeyguardLocked) {
+                    launchBoard()
+                    return@launch
+                }
+                delay(300)
+            }
+            graph.diag.log(TAG, "息屏 15 秒内没锁屏，不拉起看板")
+        }
     }
+
+    @Volatile
+    private var screenIsOn = true
+    private var pendingLaunch: kotlinx.coroutines.Job? = null
 
     private fun launchBoard() {
         val intent = Intent(this, LockBoardActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
-        runCatching { startActivity(intent) }
+        // No launch animation, and on Android 13+ a plain splash with no icon.
+        val options = ActivityOptions.makeCustomAnimation(this, 0, 0)
+        if (Build.VERSION.SDK_INT >= 33) options.splashScreenStyle = android.window.SplashScreen.SPLASH_SCREEN_STYLE_SOLID_COLOR
+        runCatching { startActivity(intent, options.toBundle()) }
             .onFailure { graph.diag.log(TAG, "拉起锁屏看板失败：${it.brief()}") }
     }
 

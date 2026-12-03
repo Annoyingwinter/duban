@@ -30,6 +30,8 @@ interface PendingStore {
     suspend fun resolve(id: Long, state: PendingState)
     suspend fun purgeResolvedBefore(cutoff: Instant)
     suspend fun clearAll()
+    /** Original texts of items created at/after [cutoff], in any state — for catch-up de-duplication. */
+    suspend fun originalTextsSince(cutoff: Instant): List<String>
 }
 
 /** A chat conversation that has produced a notification. Only its name is kept. */

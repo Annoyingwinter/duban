@@ -217,7 +217,7 @@ fun LockBoardScreen(
 
             Spacer(Modifier.weight(1f))
             Text(
-                "上滑回到系统锁屏",
+                "上滑进入桌面",
                 color = OnWallpaperSoft,
                 fontSize = 12.sp,
                 fontFamily = font,

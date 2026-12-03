@@ -14,6 +14,7 @@ class CaptureTest {
         assertTrue(Prefilter.isSuspect("@所有人 明天下午两点开班会"))
         assertTrue(Prefilter.isSuspect("11月20日18:00截止报名"))
         assertTrue(Prefilter.isSuspect("ddl 今晚"))
+        assertTrue(Prefilter.isSuspect("今天下午两点到体育馆参加室内测试"))
     }
 
     @Test
@@ -100,6 +101,18 @@ class CaptureTest {
         buffer.add(b, 30_000)
         assertTrue(buffer.takeDue(50_000).isEmpty())
         assertEquals(listOf(a, b), buffer.takeDue(76_000).single().messages)
+    }
+
+    @Test
+    fun maxWaitCapsQuietExtensions() {
+        val buffer = MessageBuffer(quietMillis = 3_000, maxBatch = 10, maxWaitMillis = 8_000)
+        buffer.add(a, 0)
+        buffer.add(b, 2_500)
+        buffer.add(c, 5_000)
+        // Quiet deadline would be 8_000; another message at 7_000 must still flush at 8_000!
+        buffer.add(Incoming("高数二班", "赵六", "7点前"), 7_000)
+        assertEquals(8_000L, buffer.nextDueAt())
+        assertEquals(4, buffer.takeDue(8_000).single().messages.size)
     }
 
     @Test

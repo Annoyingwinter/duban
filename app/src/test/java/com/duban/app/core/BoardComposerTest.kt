@@ -44,7 +44,7 @@ class BoardComposerTest {
         val board = compose(task(1, due = "2026-11-17T23:59"), task(2, due = "2026-11-16T13:20"))
         assertEquals(2L, board.next!!.taskId)
         assertTrue(board.next!!.overdue)
-        assertEquals("已过期 1 天", board.next!!.dueText)
+        assertEquals("11月16日 13:20 · 已过 1 天", board.next!!.dueText)
         assertFalse(board.today.single().overdue)
     }
 
@@ -94,8 +94,8 @@ class BoardComposerTest {
         )
         assertEquals(1L, board.next!!.taskId)
         assertTrue(board.next!!.overdue)
-        assertEquals("已过期 2 分钟", board.next!!.dueText)
-        assertEquals("今天 09:00 截止", board.today.single().dueText)
+        assertEquals("11月17日 23:59 · 已过 2 分钟", board.next!!.dueText)
+        assertEquals("今天 09:00", board.today.single().dueText)
         assertEquals(0, board.laterCount)
     }
 }

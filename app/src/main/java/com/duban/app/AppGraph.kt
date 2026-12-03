@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.duban.app.ai.DeepSeekClient
 import com.duban.app.capture.CaptureEngine
 import com.duban.app.capture.CaptureRunner
+import com.duban.app.capture.PendingPrompts
 import com.duban.app.data.ConversationStore
 import com.duban.app.data.DubanDb
 import com.duban.app.data.MIGRATION_1_2
@@ -52,10 +53,11 @@ class AppGraph(app: Application) {
             captureEnabled = { prefs.wechatCaptureEnabled },
             whitelistOnly = { prefs.whitelistOnly },
             log = { diag.log("cap", it) },
+            onPendingAdded = { PendingPrompts.syncNow(app) },
         )
     }
     val capture: CaptureRunner by lazy {
         val log: (String) -> Unit = { diag.log("cap", it) }
-        CaptureRunner(captureEngine, log)
+        CaptureRunner(captureEngine, log, context = app)
     }
 }

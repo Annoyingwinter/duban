@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -44,6 +45,8 @@ class LockBoardActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true)
+        // Skip the splash screen's own exit animation as well.
+        if (Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener { it.remove() }
         ContextCompat.registerReceiver(
             this,
             unlockReceiver,
@@ -79,7 +82,7 @@ class LockBoardActivity : ComponentActivity() {
                         lifecycleScope.launch { store.reopen(id) }
                     },
                     onOpenApp = ::openApp,
-                    onDismiss = { close("用户划走") },
+                    onDismiss = ::swipeToHome,
                 )
             }
         }
@@ -115,6 +118,23 @@ class LockBoardActivity : ComponentActivity() {
                 startActivity(Intent(this@LockBoardActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 close("打开应用")
             }
+        })
+    }
+
+    /**
+     * One swipe to the desktop: ask the system to unlock. With no lock it goes straight through; with face
+     * or fingerprint it asks for that once. If the user backs out, the system lock screen is left.
+     */
+    private fun swipeToHome() {
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (!keyguard.isKeyguardLocked) {
+            close("已解锁")
+            return
+        }
+        keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() = close("上滑解锁")
+            override fun onDismissCancelled() = close("上滑后取消了解锁")
+            override fun onDismissError() = close("上滑解锁失败")
         })
     }
 
